@@ -23,12 +23,8 @@ List<SideRailEntry> sideRailEntries(ActiveWorkSurface s) => switch (s) {
           SideRailEntry('new', Icons.add_rounded, 'New Chat'),
           SideRailEntry('local', Icons.history_rounded, 'Local History'),
           SideRailEntry('global', Icons.public_rounded, 'Global History'),
-<<<<<<< C:\Users\D\Documents\mavis\.mergework\m
           SideRailEntry('consensus', Icons.balance_rounded, 'Consensus'),
           SideRailEntry('models', Icons.hub_outlined, 'Models'),
-=======
-          SideRailEntry('consensus', Icons.balance_rounded, 'Consensus History'),
->>>>>>> C:\Users\D\Documents\mavis\.mergework\t
         ],
       ActiveWorkSurface.smartgen => const [
           SideRailEntry('search', Icons.search_rounded, 'Search'),
@@ -39,21 +35,12 @@ List<SideRailEntry> sideRailEntries(ActiveWorkSurface s) => switch (s) {
           SideRailEntry('new', Icons.add_rounded, 'New Card'),
         ],
       ActiveWorkSurface.market => const [
-<<<<<<< C:\Users\D\Documents\mavis\.mergework\m
           // 'search' is the market's own search view (R20): live filters by
           // type and model. Discover is the Imagine-layout feed.
           SideRailEntry('search', Icons.search_rounded, 'Search'),
           SideRailEntry('discover', Icons.play_arrow_rounded, 'Discover'),
           SideRailEntry('mine', Icons.bookmark_rounded, 'My Generations'),
           SideRailEntry('gallery', Icons.collections_rounded, 'Theme Gallery'),
-=======
-          SideRailEntry('search', Icons.search_rounded, 'Search'),
-          SideRailEntry('prompts', Icons.notes_rounded, 'Prompts'),
-          SideRailEntry('visuals', Icons.image_outlined, 'Visuals'),
-          SideRailEntry('video', Icons.movie_outlined, 'Video'),
-          SideRailEntry('audio', Icons.graphic_eq_rounded, 'Audio'),
-          SideRailEntry('gallery', Icons.collections_outlined, 'Gallery'),
->>>>>>> C:\Users\D\Documents\mavis\.mergework\t
         ],
       ActiveWorkSurface.themes => const [
           SideRailEntry('search', Icons.search_rounded, 'Search'),
@@ -75,20 +62,12 @@ List<SideRailEntry> sideRailEntries(ActiveWorkSurface s) => switch (s) {
           SideRailEntry('clear', Icons.cleaning_services_outlined, 'Clear Cache'),
         ],
       ActiveWorkSurface.files => const [
-<<<<<<< C:\Users\D\Documents\mavis\.mergework\m
           SideRailEntry('search', Icons.search_rounded, 'Search'),
           // Categories opens the panel with the source filters — the rail
           // itself stays four items, like the references.
           SideRailEntry('categories', Icons.category_rounded, 'Categories'),
           SideRailEntry('upload', Icons.file_upload_outlined, 'Add Files'),
           SideRailEntry('music', Icons.library_music_rounded, 'Music'),
-=======
-          SideRailEntry('all', Icons.folder_open_rounded, 'All Files'),
-          SideRailEntry('artifacts', Icons.auto_awesome_outlined, 'Artifacts'),
-          SideRailEntry('attachments', Icons.attach_file_rounded, 'Attachments'),
-          SideRailEntry('outputs', Icons.output_rounded, 'Model Outputs'),
-          SideRailEntry('system', Icons.settings_suggest_outlined, 'System'),
->>>>>>> C:\Users\D\Documents\mavis\.mergework\t
         ],
     };
 
