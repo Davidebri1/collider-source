@@ -155,9 +155,11 @@ class _ModelPillState extends State<ModelPill> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(padding: const EdgeInsets.only(top: 2), child: VAvatar(label: item.modelDef.label, color: c, size: 22)),
-              const SizedBox(width: VSpace.xs),
-              Expanded(child: Text(item.modelDef.label, maxLines: 2, style: VType.callout(weight: FontWeight.w600))),
+              // v9: the expanded header carried an avatar built from the model
+              // name AND the model name beside it — the same fact twice, in the
+              // one place that was never asked for it. Dropped both; the header
+              // is now just the close control.
+              const Spacer(),
               VCircleButton(icon: Icons.close_rounded, size: 28, tooltip: 'Close', onTap: widget.onToggleExpand),
             ],
           ),
@@ -234,16 +236,19 @@ class _ModelPillState extends State<ModelPill> {
             onTap: widget.onToggleExpand,
             child: Row(
               children: [
-                // Full model name, wrapping (D44).
-                Expanded(
-                  child: Text(item.modelDef.label, maxLines: 2, style: VType.footnote(color: VColors.textPrimary, weight: FontWeight.w600)),
-                ),
+                // v9: the collapsed row used to lead with the model name (D44).
+                // The name is the one thing that was never asked for, and it
+                // displaced the only thing that was: what the model actually
+                // said. The row now leads with the answer and carries the time
+                // quietly underneath, the way a message list reads.
                 if (waiting) ...[
                   const SizedBox(width: 6),
                   _Pulse(color: c),
-                ] else if (!widget.narrow) ...[
-                  const SizedBox(width: 6),
-                  Text(item.relativeTime, style: VType.caption()),
+                ] else ...[
+                  Text(
+                    item.relativeTime,
+                    style: VType.caption(color: VColors.textTertiary, weight: FontWeight.w500),
+                  ),
                 ],
               ],
             ),
@@ -257,11 +262,15 @@ class _ModelPillState extends State<ModelPill> {
               child: waiting
                   ? _SkeletonLines(key: const ValueKey('wait'), color: c)
                   : Text(
+                      // v9: was maxLines: 1 + ellipsis, which is what produced
+                      // the one-line summaries with no information in them.
+                      // Three lines of the actual answer, clipped only at the
+                      // third; the full text is one tap away.
                       item.summary,
                       key: ValueKey(item.summary),
-                      maxLines: 1,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: VType.footnote(color: VColors.textSecondary, weight: FontWeight.w400).copyWith(height: 1.3),
+                      style: VType.footnote(color: VColors.textPrimary, weight: FontWeight.w400).copyWith(height: 1.35),
                     ),
             ),
           ),
@@ -338,7 +347,10 @@ class _ModelPillState extends State<ModelPill> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${isUser ? 'You' : item.modelDef.label}  ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}',
+                          // v9: a model message is stamped with its time only.
+                          // "You" still marks the user's own turns; model names
+                          // never appear on the thread.
+                          '${isUser ? 'You' : ''}  ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}'.trim(),
                           style: VType.caption(color: VColors.textSecondary, weight: FontWeight.w600),
                         ),
                         const SizedBox(height: 2),

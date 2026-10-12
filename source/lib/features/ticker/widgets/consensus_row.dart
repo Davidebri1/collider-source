@@ -57,8 +57,12 @@ class ConsensusRow extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.balance_rounded, size: 13, color: Color(0xE6FFFFFF)),
-                const SizedBox(width: 6),
+                // v9: the balance glyph was the whole identity of this row —
+                // a scales icon with no word next to it. It read as "consensus"
+                // without ever saying what the row was for. The count alone
+                // carries it now; if there is a summary, the summary is the
+                // label.
+                const SizedBox(width: 2),
                 // The count, verbatim. No percent sign is ever added.
                 if (hasScore)
                   Text(
@@ -82,11 +86,16 @@ class ConsensusRow extends StatelessWidget {
               ),
             ] else if (showLine) ...[
               const SizedBox(height: 4),
-              // Full line, wrapped. R16: the line is not cut off.
+              // v9: this was `summary.split('\n').first` — the single first
+              // line of the agreed answer, which is why the row kept reading
+              // as empty. It now wraps the whole summary, capped at four lines,
+              // and opens the full text on tap.
               Text(
-                summary.split('\n').first,
+                summary.trim(),
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
                 style: VType.callout(color: Colors.white, weight: FontWeight.w500)
-                    .copyWith(height: 1.3, letterSpacing: 0.1),
+                    .copyWith(height: 1.32, letterSpacing: 0),
               ),
             ],
           ],
