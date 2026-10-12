@@ -7,7 +7,8 @@ import '../../models/model_def.dart';
 import '../../models/theme_def.dart';
 import '../../models/ticker_item.dart';
 import '../browser/models/browser_tab.dart';
-import '../smartgen/kanban_store.dart';
+import '../smartgen/models/smartgen_models.dart';
+import '../smartgen/state/smartgen_store.dart';
 import '../theme/theme_living_media.dart';
 
 enum ActiveWorkSurface {
@@ -346,19 +347,36 @@ class _ContextualSideNavState extends State<ContextualSideNav> {
     );
   }
 
+  /// First non-empty custom field value on a card, for the search result's
+  /// second line. SmartCard stores body text in `values` (fieldId -> value).
+  static String _preview(SmartCard c) {
+    for (final v in c.values.values) {
+      final s = v?.toString().trim() ?? '';
+      if (s.isNotEmpty) return s;
+    }
+    return '';
+  }
+
   // ---------------- Smart Gen (search) ----------------
   /// The rail's item 1: search the user's cards. The board is the store;
   /// a result tap goes to Cards.
   Widget _smartgenSearch() {
+    // The suite's store, not the retired KanbanStore. Same instance the Smart
+    // Gen screen is given, so this list and the board can never disagree.
+    final store = SmartGenStore.instance;
     return ListenableBuilder(
-      listenable: KanbanStore.instance,
+      listenable: store,
       builder: (context, _) {
         final q = _chatQuery.toLowerCase().trim();
-        final cards = KanbanStore.instance.all.where((c) => c.title.isNotEmpty || c.notes.isNotEmpty).toList();
+        final cards =
+            store.allCards.where((c) => c.title.isNotEmpty).toList();
         final hits = q.isEmpty
             ? cards
             : cards
-                .where((c) => c.title.toLowerCase().contains(q) || c.notes.toLowerCase().contains(q))
+                .where((c) =>
+                    c.title.toLowerCase().contains(q) ||
+                    c.values.values.any((v) =>
+                        (v?.toString() ?? '').toLowerCase().contains(q)))
                 .toList();
         if (hits.isEmpty) {
           return Center(
@@ -390,9 +408,12 @@ class _ContextualSideNavState extends State<ContextualSideNav> {
                     children: [
                       Text(c.title.isEmpty ? '(untitled)' : c.title,
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: VType.callout(weight: FontWeight.w600)),
-                      if (c.notes.isNotEmpty) ...[
+                      // The grafted SmartCard has no flat `notes` field — body
+                      // text lives in the per-template `values` map. Show the
+                      // first non-empty value as the card's preview line.
+                      if (_preview(c).isNotEmpty) ...[
                         const SizedBox(height: 2),
-                        Text(c.notes, maxLines: 2, overflow: TextOverflow.ellipsis, style: VType.caption(color: VColors.textSecondary)),
+                        Text(_preview(c), maxLines: 2, overflow: TextOverflow.ellipsis, style: VType.caption(color: VColors.textSecondary)),
                       ],
                     ],
                   ),

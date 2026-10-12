@@ -11,6 +11,9 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^2.5.1
+  # Required by the grafted Smart Gen suite (smartgen_screen.dart / smartgen_store.dart).
+  # COS carried this; the v8.4 root tree had only riverpod, so the suite would not resolve.
+  provider: ^6.1.2
   flutter_animate: ^4.5.0
   google_fonts: ^6.2.1
   glassmorphism: ^3.0.0
@@ -45,3 +48,32 @@ flutter:
     - assets/catalog/
     - assets/wallpapers/
     - assets/html/
+    - assets/fonts/
+  # Bundled so type renders identically offline. core/theme/app_fonts.dart
+  # (used by the Smart Gen suite) resolves these by family name; the
+  # runtime google_fonts fetch is no longer on the critical path for them.
+  fonts:
+    - family: InstrumentSans
+      fonts:
+        - asset: assets/fonts/InstrumentSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/InstrumentSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/InstrumentSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/InstrumentSans-Bold.ttf
+          weight: 700
+    - family: CormorantGaramond
+      fonts:
+        - asset: assets/fonts/CormorantGaramond-SemiBold.ttf
+          weight: 600
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

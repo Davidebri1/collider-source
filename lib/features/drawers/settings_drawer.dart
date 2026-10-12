@@ -31,27 +31,44 @@ class SettingsDrawer extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Figma 1:2 has no dimming behind the menu: a clear tap-to-close layer.
-        Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onClose)),
+        // R37: a popup has two ways out — click away (this layer) and a close
+        // icon. The dim also separates the menu plane from the wallpaper.
+        Positioned.fill(child: VScrim(onTap: onClose)),
         Center(
-          child: ListenableBuilder(
-            listenable: Listenable.merge([FloatingMusic.enabled, ThemeCatalog.instance]),
-            builder: (_, __) => GlassMenu(
-              rows: [
-                if (onAccount != null) GlassMenuRow(icon: Icons.person_outline_rounded, label: 'Account', onTap: onAccount, toggle: false),
-                GlassMenuRow(icon: Icons.visibility_off_outlined, label: 'Incognito', on: incognito, onTap: () => onIncognito(!incognito)),
-                GlassMenuRow(icon: Icons.history_rounded, label: 'Save to History', on: autosave && !incognito, onTap: incognito ? null : () => onAutosave(!autosave)),
-                // The one switch for the floating music widget; absent while
-                // the catalog has no songs (D46).
-                if (MusicPlayer.library.isNotEmpty)
-                  GlassMenuRow(
-                    icon: Icons.music_note_rounded,
-                    label: 'Music widget',
-                    on: FloatingMusic.enabled.value,
-                    onTap: () => FloatingMusic.setEnabled(!FloatingMusic.enabled.value),
-                  ),
-              ],
-            ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              ListenableBuilder(
+                listenable: Listenable.merge([FloatingMusic.enabled, ThemeCatalog.instance]),
+                builder: (_, __) => GlassMenu(
+                  rows: [
+                    if (onAccount != null) GlassMenuRow(icon: Icons.person_outline_rounded, label: 'Account', onTap: onAccount, toggle: false),
+                    GlassMenuRow(icon: Icons.visibility_off_outlined, label: 'Incognito', on: incognito, onTap: () => onIncognito(!incognito)),
+                    GlassMenuRow(icon: Icons.history_rounded, label: 'Save to History', on: autosave && !incognito, onTap: incognito ? null : () => onAutosave(!autosave)),
+                    // The one switch for the floating music widget; absent while
+                    // the catalog has no songs (D46).
+                    if (MusicPlayer.library.isNotEmpty)
+                      GlassMenuRow(
+                        icon: Icons.music_note_rounded,
+                        label: 'Music widget',
+                        on: FloatingMusic.enabled.value,
+                        onTap: () => FloatingMusic.setEnabled(!FloatingMusic.enabled.value),
+                      ),
+                  ],
+                ),
+              ),
+              // The second way out (R37).
+              Positioned(
+                right: -18,
+                top: -18,
+                child: VCircleButton(
+                  icon: Icons.close_rounded,
+                  floating: true,
+                  tooltip: 'Close',
+                  onTap: onClose,
+                ),
+              ),
+            ],
           ),
         ),
       ],

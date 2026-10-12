@@ -159,7 +159,7 @@ class _MediaStageContentState extends State<MediaStageContent> {
               VCircleButton(icon: Icons.download_rounded, tooltip: 'Save to Files', size: Kit.controlCircle, onTap: g.url == null ? null : () => _save(g)),
               VCircleButton(
                 icon: Icons.content_copy_rounded,
-                tooltip: 'Copy prompt',
+                tooltip: 'Copy message',
                 size: Kit.controlCircle,
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: g.prompt));
@@ -234,7 +234,7 @@ class _MediaStageContentState extends State<MediaStageContent> {
             ),
             const SizedBox(height: 14),
             Row(children: [
-              const FText('Prompts', size: 17, height: 22, weight: FontWeight.w700),
+              const FText('Messages', size: 17, height: 22, weight: FontWeight.w700),
               const SizedBox(width: 8),
               FText('${items.length}', size: 15, height: 22, weight: FontWeight.w700, opacity: 0.4),
             ]),

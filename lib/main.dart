@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 
 import 'core/vision/vision_kit.dart';
 import 'core/kit/collider_kit.dart';
@@ -28,6 +29,7 @@ import 'features/drawers/settings_drawer.dart';
 import 'features/drawers/model_ladder_drawer.dart';
 import 'features/consensus/consensus_webview.dart';
 import 'features/smartgen/screens/smartgen_screen.dart';
+import 'features/smartgen/state/smartgen_store.dart';
 import 'features/market/screens/market_screen.dart';
 import 'features/files/screens/files_screen.dart';
 import 'features/browser/browser_urls.dart';
@@ -1485,9 +1487,15 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
           if (_activeDrawer == 'smartgen')
             // v8.4: the Keynote frame (30:75) is a stage on the whole screen.
+            // Smart Gen carries its own store, supplied here so the surface
+            // opens on the board it was last left on. The grafted suite reads
+            // it with context.read<SmartGenStore>().
             Positioned.fill(
-              child: SmartGenScreen(
-                onClose: () => _requestSwitchSurface(null),
+              child: ChangeNotifierProvider<SmartGenStore>.value(
+                value: SmartGenStore.instance,
+                child: SmartGenScreen(
+                  onClose: () => _requestSwitchSurface(null),
+                ),
               ),
             ),
 
