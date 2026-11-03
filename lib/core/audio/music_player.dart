@@ -94,6 +94,14 @@ class MusicPlayer extends ChangeNotifier {
 
   static String _clean(String n) => n.replaceAll(RegExp(r'\s*4K$'), '').trim();
 
+  static final _uuid = RegExp(r'[0-9a-f]{8}-[0-9a-f]{4}', caseSensitive: false);
+  static final _mediaExt = RegExp(r'\.(mp4|mov|webm|m4a|mp3|wav)$', caseSensitive: false);
+
+  /// True when a track "title" is really an ingest artefact rather than a name:
+  /// it carries an extension, underscores or a uuid. "0_Gold_Glitter_Sparkles"
+  /// and "0319bbf2-..._1080_hd" are ids; "Waves at Sunset" is a title.
+  static bool _looksLikeFilename(String s) => s.contains('_') || _uuid.hasMatch(s) || _mediaExt.hasMatch(s);
+
   /// The current queue, or the whole library when nothing was queued.
   static List<MusicTrack> get tracks => instance._queue ?? library;
 

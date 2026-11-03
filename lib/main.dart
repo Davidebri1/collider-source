@@ -304,6 +304,9 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
 
   // Active temporary pane / drawer: 'themes', 'settings', 'consensus', 'apps', 'history', 'market', 'smartgen', 'files', 'model_ladder'
   String? _activeDrawer;
+  // Sheets opened on top of [_activeDrawer]; the top one is _activeDrawer and
+  // these stay mounted behind it.
+  final List<String> _drawerStack = [];
 
   // Local Model History modal state
   ModelDef? _localHistoryModel;
@@ -1015,11 +1018,105 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
 
   void _closeAllPanes() {
     _activeDrawer = null;
+    _drawerStack.clear();
     _localHistoryModel = null;
     _zoomedMessage = null;
     _zoomedModelDef = null;
     _isMobileSideNavOpen = false;
   }
+
+  /// Opens [drawer] ON TOP of the sheet already open, keeping it mounted
+  /// behind. [_activeDrawer] used to hold one value, so Settings -> Account
+  /// replaced Settings outright: it vanished, and the only way back was to
+  /// reopen it from the rail. The panes beneath are kept here and re-rendered
+  /// behind the top one.
+  void _pushDrawer(String drawer) {
+    setState(() {
+      final cur = _activeDrawer;
+      if (cur != null && cur != drawer) _drawerStack.add(cur);
+      _activeDrawer = drawer;
+    });
+  }
+
+  /// Closes the top sheet and restores the one underneath.
+  void _popDrawer() {
+    setState(() {
+      _activeDrawer = _drawerStack.isEmpty ? null : _drawerStack.removeLast();
+      if (_activeDrawer == null) _isComposerSummoned = true;
+    });
+  }
+
+  /// The sheet-type panes: floating sheets that can sit on top of each other,
+  /// unlike the durable work surfaces (themes, files, smartgen, market) which
+  /// are switched rather than stacked.
+  static const _sheetPanes = {'apps', 'history', 'model_ladder', 'music', 'settings', 'account'};
+
+  /// Builds the sheet [drawer]. Kept in one place so the pane underneath the
+  /// top one is built exactly like the top one. Returns an empty box for a
+  /// pane that has nothing to show (Music with no songs), never null, so the
+  /// Stack children list stays [Widget]-typed.
+  Widget _sheetPane(String drawer) => switch (drawer) {
+        'apps' => Positioned.fill(
+            child: AppsPopupPane(
+              onClose: _popDrawer,
+              onOpenSmartGen: () => _requestSwitchSurface('smartgen'),
+              onOpenDiscoverMarket: () => _requestSwitchSurface('market'),
+              onOpenThemeGallery: () => _requestSwitchSurface('themes'),
+              onOpenPremiumMarketplace: () => _requestSwitchSurface('premium'),
+              onOpenFiles: () => _requestSwitchSurface('files'),
+              onOpenMusicPlayer: () => _pushDrawer('music'),
+              onOpenBrowser: () => _openBrowserForTab('user_default'),
+              onOpenSettings: () => _pushDrawer('settings'),
+              onOpenAccount: () => _pushDrawer('account'),
+            ),
+          ),
+        'history' => Positioned.fill(
+            child: HistoryDrawer(
+              sessions: _globalHistorySessions,
+              onSelectSession: (sess) => _loadAndExpandSession(sess),
+              onClose: _popDrawer,
+            ),
+          ),
+        'model_ladder' => Positioned.fill(
+            child: ModelLadderDrawer(
+              activeCategory: _activeCategory,
+              selectedModelIds: _selectedModelIds,
+              onSelectCategory: (cat) => setState(() => _activeCategory = cat),
+              onToggleModel: (modelId) => setState(() {
+                if (_selectedModelIds.contains(modelId)) {
+                  if (_selectedModelIds.length > 1) _selectedModelIds.remove(modelId);
+                } else if (_selectedModelIds.length < 9) {
+                  _selectedModelIds.add(modelId);
+                }
+              }),
+              onClose: _popDrawer,
+            ),
+          ),
+        'music' => MusicPlayer.library.isEmpty
+            ? const SizedBox.shrink()
+            : Positioned.fill(
+                child: MusicCollectionDrawer(
+                  onClose: _popDrawer,
+                  onOpenMarket: () => _pushDrawer('premium'),
+                  onOpenAccount: () => _pushDrawer('account'),
+                  onOpenSettings: () => _pushDrawer('settings'),
+                ),
+              ),
+        'settings' => Positioned.fill(
+            child: SettingsDrawer(
+              onClose: _popDrawer,
+              incognito: _incognito,
+              autosave: _autosave,
+              onIncognito: (v) => setState(() => _incognito = v),
+              onAutosave: (v) => setState(() => _autosave = v),
+              onAccount: () => _pushDrawer('account'),
+            ),
+          ),
+        'account' => Positioned.fill(
+            child: AccountSheet(tier: ModelTier.free, onClose: _popDrawer),
+          ),
+        _ => const SizedBox.shrink(),
+      };
 
   void _requestSwitchSurface(String? targetDrawer) {
     // No "Unsaved Changes" prompt (removed 2026-09-27): switching surfaces just proceeds.
