@@ -30,6 +30,11 @@ class ModelPill extends StatefulWidget {
   /// The opened answer (the tray over the ticker) rather than a collapsed card.
   final bool pane;
 
+  /// True when this card is the first of a new group — the card above it has
+  /// a different isolation state. Renders a separating gap and hairline so the
+  /// stack reads as two blocks rather than one continuous run.
+  final bool groupEdge;
+
   const ModelPill({
     super.key,
     required this.item,
@@ -41,11 +46,27 @@ class ModelPill extends StatefulWidget {
     this.onOpenLocalHistory,
     this.elevation = 0,
     this.pane = false,
+    this.groupEdge = false,
   });
 
   @override
   State<ModelPill> createState() => _ModelPillState();
 }
+
+/// The edge that marks a card as sitting outside the shared block.
+///
+/// An isolated model is not off, not unavailable, not broken — it answered, and
+/// stays fully lit and fully usable. Only its MEMBERSHIP changed, so only the
+/// grouping changes. Dimming here would imitate a disabled control and tell
+/// the reader to skip an answer that is real.
+Border? isolationEdge(Color hue, {required bool isIsolated}) => isIsolated
+    ? Border(left: BorderSide(color: hue.withValues(alpha: 0.85), width: 2.5))
+    : null;
+
+/// The card surface. Deliberately independent of isolation state — a card's
+/// fill says which model it is, never whether it is switched on.
+Color cardSurface(Color hue, {required double elevation}) =>
+    Color.alphaBlend(hue.withValues(alpha: 0.06 + 0.08 * elevation), const Color(0xD018181E));
 
 class _ModelPillState extends State<ModelPill> {
   // Real theme posters (streamed + cached) stand in for generated media thumbs.
@@ -213,15 +234,22 @@ class _ModelPillState extends State<ModelPill> {
     final bottom = Color.lerp(top, Colors.black, 0.20)!;
     final waiting = item.isStreaming;
 
-    return AnimatedContainer(
+    final card = AnimatedContainer(
       duration: VMotion.base,
       curve: Curves.easeOutCubic,
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
         // v9.1.2: a soft translucent chat bubble straight on the wallpaper,
         // no outline.
-        color: Color.alphaBlend(c.withValues(alpha: 0.06 + 0.08 * e), const Color(0xD018181E)),
+        color: cardSurface(c, elevation: e),
         borderRadius: BorderRadius.circular(18),
+        // An isolated model is not off, not unavailable, not broken — it
+        // answered, and stays fully lit and fully usable. Only its MEMBERSHIP
+        // changed, so only the grouping changes: a left edge in the model's own
+        // hue marks that this card sits outside the shared block. Dimming here
+        // would imitate a disabled control and tell the reader to skip an
+        // answer that is real.
+        border: isolationEdge(c, isIsolated: item.isIsolated),
         boxShadow: VElev.e6,
       ),
       foregroundDecoration: BoxDecoration(
@@ -250,7 +278,11 @@ class _ModelPillState extends State<ModelPill> {
                 Expanded(
                   child: waiting
                       ? _SkeletonLines(key: const ValueKey('wait'), color: c)
-                      : Text(item.summary.split('\n').first, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      // Not `.split('\n').first`: that silently dropped everything
+                      // after the first newline. maxLines + ellipsis truncates
+                      // VISIBLY, which is the difference between a shortened
+                      // summary and a missing one.
+                      : Text(item.summary.trim(), maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: VType.footnote(color: VColors.textPrimary, weight: FontWeight.w400).copyWith(height: 1.3)),
                 ),
                 if (!waiting && item.relativeTime.isNotEmpty) ...[
@@ -298,6 +330,33 @@ class _ModelPillState extends State<ModelPill> {
           ],
         ],
       ),
+    );
+    // The group edge. A gap and a hairline so the stack reads as two blocks,
+    // not one continuous run. No label, no word — the separation is the whole
+    // message, and the isolated card keeps its full luminance and its own hue
+    // so it still reads as a live, usable answer.
+    if (!widget.groupEdge) return card;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        Container(
+          height: 1,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.white.withValues(alpha: 0),
+                Colors.white.withValues(alpha: 0.16),
+                Colors.white.withValues(alpha: 0),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        card,
+      ],
     );
   }
 
