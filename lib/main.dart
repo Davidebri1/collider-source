@@ -662,7 +662,10 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       items.add(TickerItem(
         modelDef: def,
         relativeTime: restored ? _ago(j.created) : 'just now',
-        summary: r.essence.isNotEmpty ? r.essence : r.text.split('\n').first,
+        // Not `.split('\n').first` — that silently dropped everything after the
+        // first newline. The row ellipsis truncates VISIBLY, which is the
+        // difference between a shortened summary and a missing one.
+        summary: r.essence.isNotEmpty ? r.essence : r.text.trim(),
         isStreaming: waiting,
         conversation: prev.isNotEmpty && prev.first.isIsolated
             ? prev.first.conversation
@@ -1075,7 +1078,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     return null;
   }
 
-  ModelPill _pill(TickerItem item, {required double elevation, bool pane = false}) => ModelPill(
+  ModelPill _pill(TickerItem item, {required double elevation, bool pane = false, bool groupEdge = false}) => ModelPill(
+        groupEdge: groupEdge,
         key: ValueKey('${pane ? 'pane' : 'card'}-${item.modelDef.id}'),
         item: item,
         pane: pane,
@@ -1247,14 +1251,16 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     );
   }
 
-  Widget _tickerRow(ModelCategory c, TickerItem item, double elevation) {
+  Widget _tickerRow(ModelCategory c, TickerItem item, double elevation,
+      {bool groupEdge = false}) {
     final selected = _selByCat[c]!.contains(item.modelDef.id);
     final hasAnswer = item.conversation.isNotEmpty || item.isStreaming;
-    final pill = _pill(item, elevation: elevation);
+    final pill = _pill(item, elevation: elevation, groupEdge: groupEdge);
     final card = hasAnswer
         ? pill
         : ModelPill(
             key: ValueKey('card-${item.modelDef.id}'),
+            groupEdge: groupEdge,
             item: item,
             elevation: elevation,
             isExpanded: false,
@@ -1320,7 +1326,15 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
             physics: const BouncingScrollPhysics(),
             itemCount: rows.length,
             separatorBuilder: (_, __) => const SizedBox(height: 6),
-            itemBuilder: (_, i) => _tickerRow(c, rows[i], rows.length <= 1 ? 1.0 : 1.0 - i / (rows.length - 1)),
+            // A card starts a new group when the card above it has a different
+            // isolation state. R41: isolated models are out of the shared query,
+            // not off — so they are set apart, never dimmed.
+            itemBuilder: (_, i) => _tickerRow(
+              c,
+              rows[i],
+              rows.length <= 1 ? 1.0 : 1.0 - i / (rows.length - 1),
+              groupEdge: i > 0 && rows[i].isIsolated != rows[i - 1].isIsolated,
+            ),
           ),
           ),
           if (rows.length > 3 && sc.positions.length == 1 && sc.position.maxScrollExtent > 0)
