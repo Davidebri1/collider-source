@@ -19,36 +19,35 @@ import 'theme_living_media.dart';
 import 'live_cover_video.dart';
 import 'theme_pack_store.dart';
 
-/// Premium Theme Market: line-by-line port of the Builder.io export
+/// Premium Theme Market, based on the Builder.io export
 /// (briefs/figma-premium-theme-market/builder-export/src/app):
-///   App.tsx               layout, header, label form
+///   App.tsx               layout, label form
 ///   components/CoverFlow.tsx  geometry, transforms, ReflectionComponent
-///   components/SearchBar.tsx  search capsule
 ///   components/SimpleBackgroundVideo.tsx  background (premium_market_ambient.dart)
 ///   hooks/useResponsive.ts    albumSize (cover size) / isMobile
 ///
 /// Changes on top of the export (David, 2026-09-29; DEVIATIONS.md):
 ///   1. image / video URLs = Collider theme posters / live wallpaper loops
-///   2. the heading shows the wallpaper name
-///   3. under it, the theme's real songs (runtime catalog) in the export's
-///      label text styles, each with a small play / pause; no list when a
-///      theme has no songs
-///   4. the Player (play, prev / next, "Now Playing") is removed; the
-///      wallpaper loop always autoplays
-///   5. the centre cover's top-right dot is removed
-///   6. the app shell's bottom bar is shown; its height is reserved
-///   7. a Buy / Apply line sits under the songs. The not-owned dim (D5) and
-///      the subscription gate (D6) are removed (v8.3): every catalog theme shows
+///   2. the selected theme's name sits above the carousel; its songs (runtime
+///      catalog) in the label block, each with a small play / pause
+///   3. the Player, in-view search (the rail's query filters instead, map W6),
+///      skip arrows and Buy / Apply circle are removed: the centred cover
+///      applies, the label block's owned / price chip buys or applies, arrow
+///      keys navigate, Enter applies
+///   4. the app shell's bottom bar is shown; its height is reserved
 ///
-/// Rendering (lag fix, 2026-10-03): the CoverFlow is its own widget, so a drag
-/// rebuilds only the card poses; cards outside the viewport are not painted;
-/// the reflections and the blurred card shadows are rasterised once per poster
-/// into images instead of saveLayer + blur every frame; on web the video blur
-/// and the header / search backdrop blurs are one platform view.
+/// Rendering: the strip is one conveyor — a single position `pos` (card
+/// units) drives every card's pose, z-order and fade in the same frame, with
+/// one parent Transform carrying the 1500px perspective; reflections and the
+/// blurred card shadows are rasterised once per poster into images; the
+/// ambient cross-fades between themes instead of restarting the video.
 ///
 /// All numbers are CSS px from the export (Flutter logical px == CSS px).
 class PremiumThemeMarketView extends StatefulWidget {
   final WallpaperTheme currentTheme;
+
+  /// External query from the module rail's search actuator (map W6).
+  final String searchQuery;
   final ValueChanged<WallpaperTheme> onApplyTheme;
   final ValueChanged<WallpaperTheme> onPreviewTheme;
   final VoidCallback onClose;
@@ -56,6 +55,7 @@ class PremiumThemeMarketView extends StatefulWidget {
   const PremiumThemeMarketView({
     super.key,
     required this.currentTheme,
+    this.searchQuery = '',
     required this.onApplyTheme,
     required this.onPreviewTheme,
     required this.onClose,
@@ -82,13 +82,11 @@ const double _kCoverSizeDesktop = 200;
 const double _kSpacingMobile = 120;
 const double _kSpacingDesktop = 160;
 const double _kRotationDeg = 55;
-const double _kCenterTranslateZ = 0; // v8.4: Figma 1:274 centre cover is 221 x 221 (170 x 1.3), no Z magnification
 const double _kCenterScale = 1.3;
 const double _kSideZPerStep = -80;
 const double _kSideScaleBase = 1.15;
 const double _kSideScaleStep = 0.04;
 const double _kSideScaleMin = 0.8;
-const double _kCenterEpsilon = 0.1;
 // CoverFlow.tsx container: h-96, perspective 1500px, max-w-7xl
 const double _kStageHeight = 384;
 const double _kStageMaxWidth = 1280;
@@ -145,15 +143,8 @@ const double _kFloorOffset = 6;
 
 // Tailwind v4 grays (oklch -> sRGB)
 const Color _kGray400 = Color(0xFF99A1AF);
-const Color _kGray500 = Color(0xFF6A7282);
-const Color _kGray700 = Color(0xFF364153);
 
 // App.tsx layout
-const double _kHeaderHeight = 52; // v8.4: Figma 1:285 SearchBar at y 51.97
-const double _kSearchPad = 16; // p-4 wrapper
-const double _kSearchHeight = 50; // py-3 + 24px line + 2px border
-const double _kSearchHintGap = 8; // mt-2 (empty hint div)
-const double _kSearchMaxWidth = 448; // max-w-md
 const double _kMainPadX = 16; // px-4
 const double _kLabelsMarginTop = 32; // mt-8
 
@@ -169,22 +160,26 @@ const double _kBarWidth = 3 * 44 + 2 * 12 + 2 * 6.0;
 const double _kGlassSigma = 28;
 
 // Label form, fixed height so the stage never moves between themes / states:
-// p-2 8 + h2 28 + mb-2 8 + song carousel (3 slots x 44) + mb-4 16 + action 36 + p-2 8
-// Rows are 44 px: each carries its own 44 px play button (v8.3, D37).
+// p-2 8 + creator 24 + 4 + collection 20 + 12 + chip 44 + 8 + song carousel
+// (3 slots x 44) + p-2 8. Rows are 44 px: each carries its own play button.
 const double _kSongRowExtent = 44;
 const int _kSongSlots = 3;
 const double _kSongsBlockHeight = _kSongSlots * _kSongRowExtent;
-const double _kActionHeight = 36;
-const double _kNoSongsGap = 12;
-const double _kCapsuleHeight = 34;
-// v8.4 (Figma 1:11): p8, heading 28, +8 subtitle 24, +4 line 20, +16 player
-// 80 (+ the theme's songs when it has any).
+const double _kChipHeight = 44;
 const double _kLabelsBlockHeight =
-    8 + 28 + 8 + 24 + 4 + 20 + 16 + 80 + 8 + _kSongsBlockHeight + 16;
+    8 + 24 + 4 + 20 + 12 + _kChipHeight + 8 + _kSongsBlockHeight + 8;
 
 // Not-owned dim on covers (DEVIATIONS.md D5): black 45% over the face, the
 // reflection multiplied by the same 0.55.
 const double _kUnownedCardDim = 0.45;
+
+/// One ambient video layer in the cross-fade stack: [target] drops to 0 when
+/// the layer is superseded; it unmounts when its fade-out ends.
+class _AmbientLayer {
+  _AmbientLayer(this.theme);
+  final WallpaperTheme theme;
+  double target = 1;
+}
 
 class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   // App.tsx state
@@ -196,12 +191,11 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   int _currentIndex = 0;
 
   final ThemePackStore _store = ThemePackStore.instance;
-
-  // SearchBar.tsx
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
   final FocusNode _keyFocus = FocusNode();
-  Timer? _searchTimer;
+
+  /// Ambient layers, bottom .. top; the newest theme's layer fades in over
+  /// the previous one, which keeps playing until its fade-out ends.
+  final List<_AmbientLayer> _ambientLayers = [];
 
   /// Every theme in the runtime ThemeCatalog (hosted themes.json), live
   /// themes first, then the stills: no names, counts or gate in the code.
@@ -221,7 +215,6 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(() => setState(() {}));
     ThemeCatalog.instance.addListener(_onCatalogChanged);
     _store.addListener(_onCatalogChanged);
     _store.init();
@@ -229,13 +222,19 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   }
 
   @override
+  void didUpdateWidget(covariant PremiumThemeMarketView old) {
+    super.didUpdateWidget(old);
+    // Rail search (map W6) drives the same filter the old in-view search used.
+    if (old.searchQuery != widget.searchQuery) {
+      _fetchThemes(widget.searchQuery, keepId: _selected?.id);
+    }
+  }
+
+  @override
   void dispose() {
     // Not during finalizeTree: listeners rebuild.
     ThemeCatalog.instance.removeListener(_onCatalogChanged);
     _store.removeListener(_onCatalogChanged);
-    _searchTimer?.cancel();
-    _searchController.dispose();
-    _searchFocus.dispose();
     _keyFocus.dispose();
     super.dispose();
   }
@@ -261,6 +260,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       _currentIndex =
           results.isEmpty ? 0 : (kept >= 0 ? kept : results.length ~/ 2);
       _selected = results.isEmpty ? null : results[_currentIndex];
+      _setAmbientTheme(_selected);
     });
     final s = _selected;
     if (s != null && s.id != prevId) {
@@ -270,8 +270,25 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
     }
   }
 
-  // REQ-20 theme detail (D39), opened from the centre cover or the name.
-
+  // Cross-fade (no ambient restart): the new theme's layer fades in over the
+  // previous one, which keeps playing until its fade-out ends.
+  void _setAmbientTheme(WallpaperTheme? next) {
+    final current = _ambientLayers.isEmpty ? null : _ambientLayers.last.theme;
+    if (next == null) {
+      for (final l in _ambientLayers) {
+        l.target = 0;
+      }
+      return;
+    }
+    if (current != null && current.id == next.id) return;
+    for (final l in _ambientLayers) {
+      l.target = 0;
+    }
+    _ambientLayers.add(_AmbientLayer(next));
+    while (_ambientLayers.length > 3) {
+      _ambientLayers.removeAt(0);
+    }
+  }
 
   // App.tsx handleSongSelect + CoverFlow setCurrentIndex. The CoverFlow
   // loops (map row 4): indexes wrap at both ends.
@@ -284,11 +301,30 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
     setState(() {
       _currentIndex = index;
       _selected = _themes[index];
+      _setAmbientTheme(_selected);
     });
     if (changed) widget.onPreviewTheme(_themes[index]);
   }
 
-  // Keyboard navigation (ArrowLeft / ArrowRight / Enter / Space)
+  // The centred cover applies; a not-owned premium one opens the buy flow.
+  void _activate(WallpaperTheme t) {
+    if (_owned(t)) {
+      widget.onApplyTheme(t);
+      return;
+    }
+    _confirmBuy(t, _store.priceLabelFor(t.id, catalogPrice: t.priceLabel));
+  }
+
+  void _onTapCover(int i) {
+    if (_themes.isEmpty) return;
+    if (i == _currentIndex) {
+      _activate(_themes[i]);
+    } else {
+      _select(i);
+    }
+  }
+
+  // Keyboard navigation (ArrowLeft / ArrowRight / Enter / Escape)
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is! KeyDownEvent || _themes.isEmpty) return KeyEventResult.ignored;
     if (e.logicalKey == LogicalKeyboardKey.arrowLeft) {
@@ -297,6 +333,12 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
     }
     if (e.logicalKey == LogicalKeyboardKey.arrowRight) {
       _select(_currentIndex + 1);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.enter ||
+        e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      final s = _selected;
+      if (s != null) _activate(s);
       return KeyEventResult.handled;
     }
     if (e.logicalKey == LogicalKeyboardKey.escape) {
@@ -316,11 +358,9 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       final isMobile = w < _kMobileBreakpoint;
       final selected = _selected;
 
-      // App.tsx main: top = header + search wrapper; the content (stage +
-      // label form, fixed height) is centred between it and the bottom bar.
-      const mainTop =
-          _kHeaderHeight + _kSearchPad + _kSearchHeight + _kSearchHintGap + _kSearchPad;
-      final mainHeight = math.max(0.0, h - mainTop - barReserve);
+      // The content (stage + label form, fixed height) sits in the space
+      // above the app shell's bottom bar.
+      final mainHeight = math.max(0.0, h - barReserve);
       const contentHeight =
           _kStageHeight + _kLabelsMarginTop + _kLabelsBlockHeight;
       // v8.4: Figma 1:3 places the stage at a fixed y (Container 1:9 at
@@ -328,23 +368,15 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       // the screen is too short for the frame.
       final contentTop = h >= 800
           ? 174 + 6.85
-          : mainTop + math.max(0.0, (mainHeight - contentHeight) / 2);
+          : math.max(0.0, (mainHeight - contentHeight) / 2);
       final stageTop = contentTop;
       final labelsTop = stageTop + _kStageHeight + _kLabelsMarginTop;
       final contentWidth = w - _kMainPadX * 2;
-      final searchWidth = math.min(w - _kSearchPad * 2, _kSearchMaxWidth);
 
-      // Search input (backdrop-blur-sm 8px) blur element, hosted by the
-      // ambient on web (the empty header strip no longer paints; see below).
+      // The app shell's bottom bar (PermanentNavBar: VOrnament, elevated
+      // glass, 3 x 44 circles) and the owned / price chip: same material
+      // blur, applied to the video behind them.
       final glass = <AmbientGlass>[
-        AmbientGlass(
-            Rect.fromLTWH((w - searchWidth) / 2, _kHeaderHeight + _kSearchPad,
-                searchWidth, _kSearchHeight),
-            _kSearchHeight / 2,
-            8),
-        // The app shell's bottom bar (PermanentNavBar: VOrnament, elevated
-        // glass, 3 x 44 circles) and the Buy / Apply / Subscribe capsule:
-        // same material blur, applied to the video behind them.
         AmbientGlass(
             Rect.fromLTWH((w - _kBarWidth) / 2,
                 h - _kBarBottom - MediaQuery.paddingOf(context).bottom - _kBarHeight,
@@ -404,12 +436,27 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
 
               // SimpleBackgroundVideo: fixed 100vw x 100vh, overflow hidden;
               // the media is 200vw x 200vh centred. Always on (autoplay).
-              if (selected != null)
+              // The newest layer fades in over the previous one, which keeps
+              // playing until its fade-out ends.
+              for (final l in _ambientLayers)
                 Positioned.fill(
-                  child: SimpleBackgroundVideoAmbient(
-                    theme: selected,
-                    owned: kOwnedBrighterState && _owned(selected),
-                    glass: kIsWeb ? glass : const [],
+                  key: ValueKey('ambient-${l.theme.id}'),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: l.target),
+                    duration: const Duration(milliseconds: 500),
+                    curve: Curves.easeOutCubic,
+                    onEnd: () {
+                      if (l.target == 0 && mounted) {
+                        setState(() => _ambientLayers.remove(l));
+                      }
+                    },
+                    builder: (context, v, child) =>
+                        Opacity(opacity: v, child: child),
+                    child: SimpleBackgroundVideoAmbient(
+                      theme: l.theme,
+                      owned: kOwnedBrighterState && _owned(l.theme),
+                      glass: kIsWeb ? glass : const [],
+                    ),
                   ),
                 ),
 
@@ -422,7 +469,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                   top: labelsTop,
                   height: _kLabelsBlockHeight,
                   // Top-aligned: with songs the column fills the block exactly
-                  // (as before); without songs it ends under the name.
+                  // (as before); without songs it ends under the chip.
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: _buildLabels(selected, contentWidth),
@@ -442,53 +489,44 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                         themes: _themes,
                         currentIndex: _currentIndex,
                         isMobile: isMobile,
-                        viewportWidth: w,
                         ownedIds: {
                           for (final t in _themes)
                             if (_owned(t)) t.id,
                         },
                         onSelect: _select,
-                        onTapCover: _select,
+                        onTapCover: _onTapCover,
+                      ),
+                    ),
+                  ),
+                ),
+                // The selected theme's name above the carousel; FittedBox
+                // shrinks long names so nothing ever truncates.
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  top: math.max(0.0, stageTop - 56),
+                  height: 48,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _displayName(selected),
+                        textAlign: TextAlign.center,
+                        style: _inter(TextStyle(
+                          fontSize: 28,
+                          height: 1.2,
+                          fontWeight: FontWeight.w300,
+                          color: const Color(0xFFFFFFFF),
+                          shadows: [
+                            _cssDropShadow(0, 4, 4, const Color(0x26000000))
+                          ],
+                        )),
                       ),
                     ),
                   ),
                 ),
               ],
-
-              // SearchBar wrapper (z 450): p-4
-              Positioned(
-                left: _kSearchPad,
-                right: _kSearchPad,
-                top: _kHeaderHeight + _kSearchPad,
-                height: _kSearchHeight,
-                child: Center(
-                  child: SizedBox(
-                    width: searchWidth,
-                    height: _kSearchHeight,
-                    child: _buildSearchBar(),
-                  ),
-                ),
-              ),
-
-              // Paragraph 1:293 at (16, 118), 369.5 x 40: the search hint.
-              Positioned(
-                left: 16,
-                right: 16,
-                top: _kHeaderHeight + _kSearchPad + _kSearchHeight + 8,
-                height: 40,
-                child: Text(
-                  'Search themes by name, like "Neon", "Ocean", "Cabin" or leave empty for all',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  style: _inter(const TextStyle(fontSize: 12, height: 16 / 12, fontWeight: FontWeight.w300, color: _kGray400)),
-                ),
-              ),
-
-              // Header (z 500): the export's empty p-4 strip keeps its 32px in
-              // the layout (mainTop) but paints nothing. Its bg-black/20 +
-              // backdrop-blur-md stacked a second dim and a hard-edged blur on
-              // top of the wallpaper's own 0.2 overlay: a dark band across the
-              // top once a theme is owned (full brightness).
 
             ],
           ),
@@ -500,29 +538,17 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   String _displayName(WallpaperTheme t) =>
       t.name.replaceAll(RegExp(r'\s*4K$'), '').trim();
 
-  // App.tsx:80 label form. h2 = wallpaper name; under it the theme's real
-  // songs from the runtime catalog as a vertical carousel (SongWheel, v8.2,
-  // DEVIATIONS.md D11, D37): the selected song centred, a play / pause button
-  // in a fixed column on every row, skip at a fixed spot, titles fading with
-  // distance; it fades in on each theme
-  // change. No carousel at all for a theme without songs: the Buy / Apply /
-  // action then sits _kNoSongsGap under the name.
+  // App.tsx:80 label form. The theme's name sits above the carousel; this
+  // block carries the metadata, the owned / price chip (the buy / apply
+  // affordance) and the theme's real songs from the runtime catalog
+  // (SongWheel, v8.2, DEVIATIONS.md D11, D37): the selected song centred, a
+  // play / pause button in a fixed column on every row, titles fading with
+  // distance; it fades in on each theme change.
   Widget _buildLabels(WallpaperTheme t, double maxWidth) {
     final tracks = MusicPlayer.themeTracks(t.id);
     final wheelWidth = math.min(maxWidth - 16, 340.0);
     final owned = _owned(t);
     final price = _store.priceLabelFor(t.id, catalogPrice: t.priceLabel);
-    final line2 = [if (t.collection.isNotEmpty) 'from ${t.collection}', owned ? 'Owned' : price].join(' · ');
-    final i = _currentIndex;
-    Widget skip(IconData icon, String label, int to) => Semantics(
-          button: true,
-          label: label,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _themes.isEmpty ? null : () => _select(to.clamp(0, _themes.length - 1)),
-            child: SizedBox(width: 48, height: 48, child: Icon(icon, size: 32, color: Colors.white)),
-          ),
-        );
     return SizedBox(
       width: 256, // Figma 1:11, 255.96 wide
       child: Padding(
@@ -530,24 +556,6 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Heading 2 (1:13): text-xl font-light, 28 high.
-            SizedBox(
-              height: 28,
-              child: Text(
-                _displayName(t),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: _inter(TextStyle(
-                  fontSize: 20,
-                  height: 28 / 20,
-                  fontWeight: FontWeight.w300,
-                  color: const Color(0xFFFFFFFF),
-                  shadows: [_cssDropShadow(0, 4, 4, const Color(0x26000000))],
-                )),
-              ),
-            ),
-            const SizedBox(height: 8),
             // Paragraph 1:16 (16 / 24): the theme's creator.
             SizedBox(
               height: 24,
@@ -555,44 +563,37 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                   style: _inter(const TextStyle(fontSize: 16, height: 1.5, fontWeight: FontWeight.w400, color: Color(0xFFD1D5DC)))),
             ),
             const SizedBox(height: 4),
-            // Paragraph 1:19 (14 / 20): collection and price.
+            // Paragraph 1:19 (14 / 20): the theme's collection.
             SizedBox(
               height: 20,
-              child: Text(line2, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+              child: Text(t.collection.isEmpty ? '' : 'from ${t.collection}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
                   style: _inter(const TextStyle(fontSize: 14, height: 20 / 14, fontWeight: FontWeight.w300, color: _kGray400))),
             ),
-            const SizedBox(height: 16),
-            // Player 1:23: previous 48 / centre 80 / next 48 (gaps 32). The
-            // centre is the theme's action: Buy, or Apply once owned.
-            SizedBox(
-              width: 240,
-              height: 80,
-              child: Row(children: [
-                skip(Icons.skip_previous_rounded, 'Previous theme', i - 1),
-                const SizedBox(width: 32),
-                Semantics(
-                  button: true,
-                  label: owned ? 'Apply' : 'Buy · $price',
-                  child: GestureDetector(
-                    key: _capsuleKey,
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => owned ? widget.onApplyTheme(t) : _confirmBuy(t, price),
-                    child: Container(
-                      width: 80,
-                      height: 80,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        boxShadow: [BoxShadow(color: Color(0x80FFFFFF), blurRadius: 30)],
-                      ),
-                      child: Icon(owned ? Icons.check_rounded : Icons.shopping_bag_rounded, size: 32, color: Colors.black),
-                    ),
-                  ),
+            const SizedBox(height: 12),
+            // Owned / price chip: buy / apply stays reachable without the old
+            // centre circle; 44 px hit target.
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              _GlassCapsule(
+                key: _capsuleKey,
+                height: _kChipHeight,
+                label: owned ? 'Owned' : price,
+                onTap: () => owned ? widget.onApplyTheme(t) : _confirmBuy(t, price),
+              ),
+              // DEBUG PREVIEW (map W3): applies the theme free of charge,
+              // bypassing the price gate. Compiled out for production.
+              if (!owned && kThemePreviewButton) ...[
+                const SizedBox(width: 8),
+                _GlassCapsule(
+                  height: _kChipHeight,
+                  label: 'Preview',
+                  onTap: () {
+                    ThemePackStore.instance.previewUnlock(t.id);
+                    widget.onApplyTheme(t);
+                  },
                 ),
-                const SizedBox(width: 32),
-                skip(Icons.skip_next_rounded, 'Next theme', i + 1),
-              ]),
-            ),
+              ],
+            ]),
             if (tracks.isNotEmpty) ...[
               const SizedBox(height: 8),
               TweenAnimationBuilder<double>(
@@ -616,23 +617,6 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
           ],
         ),
       ),
-    );
-  }
-
-  /// Buy / Apply theme capsule.
-  Widget _buildAction(WallpaperTheme t) {
-    if (_owned(t)) {
-      return _GlassCapsule(
-        key: _capsuleKey,
-        label: 'Apply',
-        onTap: () => widget.onApplyTheme(t),
-      );
-    }
-    final price = _store.priceLabelFor(t.id, catalogPrice: t.priceLabel);
-    return _GlassCapsule(
-      key: _capsuleKey,
-      label: 'Buy · $price',
-      onTap: () => _confirmBuy(t, price),
     );
   }
 
@@ -678,178 +662,29 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
     }
     if (kIsWeb && r != _capsuleRect) setState(() => _capsuleRect = r);
   }
-
-  // Native: Flutter BackdropFilter; web: the ambient's CSS element supplies it.
-  Widget _maybeBackdrop({required double sigma, required Widget child}) =>
-      kIsWeb
-          ? child
-          : BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-              child: child,
-            );
-
-  // ---------------- SearchBar.tsx -----------------------------------------
-  void _onSearchChanged(String value) {
-    setState(() {}); // clear button visibility
-    _searchTimer?.cancel();
-    _searchTimer = Timer(const Duration(milliseconds: 500), () {
-      if (value.trim().isNotEmpty) _fetchThemes(value);
-    });
-  }
-
-  Widget _buildSearchBar() {
-    final focused = _searchFocus.hasFocus;
-    final lightText = _inter(const TextStyle(
-      fontSize: 16,
-      height: 1.5,
-      fontWeight: FontWeight.w300,
-      color: Color(0xFFFFFFFF),
-    ));
-    const glyph = SizedBox(
-      width: 16,
-      height: 16,
-      child: CustomPaint(painter: _SearchGlyphPainter(_kGray400)),
-    );
-    return LayoutBuilder(builder: (context, c) {
-      final size = Size(c.maxWidth, c.maxHeight);
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          // Search icon: absolute inset-y-0 left-0 pl-3, h-4 w-4 text-gray-400.
-          // Painted before the input, so the input's backdrop-blur-sm covers it
-          // (as in the export). On web the backdrop element now sits in the
-          // ambient below Flutter, so the glyph carries the same 8px blur itself.
-          Positioned(
-            left: 12,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: kIsWeb
-                  ? ImageFiltered(
-                      imageFilter: ImageFilter.blur(
-                          sigmaX: 8, sigmaY: 8, tileMode: TileMode.decal),
-                      child: glyph,
-                    )
-                  : glyph,
-            ),
-          ),
-          // input: rounded-full border border-gray-700 (focus: border-gray-500)
-          // backdrop-blur-sm (8px), background linear-gradient(145deg, rgba(0,0,0,0.4), rgba(255,255,255,0.02)),
-          // boxShadow inset 0 2px 6px rgba(0,0,0,0.7), 0 1px 2px rgba(255,255,255,0.05)
-          CustomPaint(
-            painter: _CssShadowPainter(const [
-              _CssShadow(0, 1, 2, 0, Color.fromRGBO(255, 255, 255, 0.05)),
-            ], size.height / 2),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(9999),
-              child: _maybeBackdrop(
-                sigma: 8,
-                child: CustomPaint(
-                  foregroundPainter: _InsetShadowPainter(
-                    offset: const Offset(0, 2),
-                    blur: 6,
-                    color: const Color.fromRGBO(0, 0, 0, 0.7),
-                    radius: size.height / 2,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(9999),
-                      gradient: _cssLinearGradient(
-                        145,
-                        size,
-                        const [
-                          Color.fromRGBO(0, 0, 0, 0.4),
-                          Color.fromRGBO(255, 255, 255, 0.02),
-                        ],
-                        const [0.0, 1.0],
-                      ),
-                      border: Border.all(
-                        color: focused ? _kGray500 : _kGray700,
-                        width: 1,
-                      ),
-                    ),
-                    child: Padding(
-                      // pl-10 pr-10 py-3
-                      padding: const EdgeInsets.fromLTRB(40, 0, 40, 0),
-                      child: Center(
-                        child: TextField(
-                          controller: _searchController,
-                          focusNode: _searchFocus,
-                          style: lightText,
-                          cursorColor: const Color(0xFFFFFFFF),
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            isCollapsed: true,
-                            border: InputBorder.none,
-                            hintText: 'Search',
-                            hintStyle: lightText.copyWith(color: _kGray500),
-                          ),
-                          onChanged: _onSearchChanged,
-                          onSubmitted: (v) {
-                            _searchTimer?.cancel();
-                            _fetchThemes(v);
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          // Clear button: absolute inset-y-0 right-0 pr-3, h-4 w-4 text-gray-400
-          if (_searchController.text.isNotEmpty)
-            Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
-              child: GestureDetector(
-                onTap: () {
-                  _searchController.clear();
-                  _searchTimer?.cancel();
-                  _fetchThemes('');
-                },
-                child: const MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: Padding(
-                    padding: EdgeInsets.only(right: 12, left: 8),
-                    child: Center(
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CustomPaint(painter: _ClearGlyphPainter(_kGray400)),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      );
-    });
-  }
 }
 
 // ---------------------------------------------------------------------------
 // CoverFlow.tsx
 // ---------------------------------------------------------------------------
 
-/// Drag state (handleDragStart / Move / End). Only the CoverFlow listens, so
+/// Drag state (handleDragStart / Move / End). Only the CoverFlow reads it, so
 /// a drag re-poses the cards without rebuilding the rest of the market.
-class _DragModel extends ChangeNotifier {
+class _DragModel {
   bool dragging = false;
   double start = 0;
+  double startPos = 0; // conveyor pos when the drag began
   double offset = 0;
   double velocity = 0; // px per ms
   int lastTime = 0;
 
-  void begin(double x) {
+  void begin(double x, double pos) {
     dragging = true;
     start = x;
+    startPos = pos;
     offset = 0;
     velocity = 0;
     lastTime = DateTime.now().millisecondsSinceEpoch;
-    notifyListeners();
   }
 
   void move(double x) {
@@ -860,14 +695,12 @@ class _DragModel extends ChangeNotifier {
     velocity = (newOffset - offset) / math.max(deltaTime, 1);
     offset = newOffset;
     lastTime = now;
-    notifyListeners();
   }
 
   void reset() {
     dragging = false;
     offset = 0;
     velocity = 0;
-    notifyListeners();
   }
 }
 
@@ -875,7 +708,6 @@ class _CoverFlow extends StatefulWidget {
   final List<WallpaperTheme> themes;
   final int currentIndex;
   final bool isMobile;
-  final double viewportWidth;
   final Set<String> ownedIds;
   final ValueChanged<int> onSelect;
   final ValueChanged<int> onTapCover;
@@ -884,7 +716,6 @@ class _CoverFlow extends StatefulWidget {
     required this.themes,
     required this.currentIndex,
     required this.isMobile,
-    required this.viewportWidth,
     required this.ownedIds,
     required this.onSelect,
     required this.onTapCover,
@@ -894,12 +725,32 @@ class _CoverFlow extends StatefulWidget {
   State<_CoverFlow> createState() => _CoverFlowState();
 }
 
-class _CoverFlowState extends State<_CoverFlow> {
+class _CoverFlowState extends State<_CoverFlow>
+    with SingleTickerProviderStateMixin {
   final _DragModel _drag = _DragModel();
 
   /// Card subtrees reused across drag frames (same instance => Flutter skips
   /// rebuilding them); invalidated when what they show changes.
   final Map<String, Widget> _cards = {};
+
+  // One conveyor position (card units) drives every card's pose, z-order and
+  // fade in the same frame: d = i - pos.
+  late double _pos = widget.currentIndex.toDouble();
+  double _posFrom = 0;
+  double _posTo = 0;
+  late final AnimationController _posCtl =
+      AnimationController(vsync: this, duration: _kCardTransition);
+  late final Animation<double> _posAnim =
+      CurvedAnimation(parent: _posCtl, curve: _kCardEase);
+
+  @override
+  void initState() {
+    super.initState();
+    _posAnim.addListener(() {
+      setState(() => _pos = _posFrom + (_posTo - _posFrom) * _posAnim.value);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prewarm());
+  }
 
   @override
   void didUpdateWidget(covariant _CoverFlow old) {
@@ -910,25 +761,40 @@ class _CoverFlowState extends State<_CoverFlow> {
         !identical(old.themes, widget.themes)) {
       _cards.clear();
     }
+    if (old.currentIndex != widget.currentIndex) {
+      _goTo(widget.currentIndex.toDouble());
+    }
     if (!identical(old.themes, widget.themes) || old.isMobile != widget.isMobile) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prewarm());
     }
   }
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _prewarm());
-  }
-
-  @override
   void dispose() {
     _prewarmGen++;
-    _drag.dispose();
+    _posCtl.dispose();
     super.dispose();
   }
 
   int _prewarmGen = 0;
+
+  /// Animates the conveyor to [target] with the card transition's ease. The
+  /// start hops whole loops first: card distance only depends on pos modulo
+  /// the theme count, so the hop changes nothing visually and the tween never
+  /// crosses the loop seam.
+  void _goTo(double target) {
+    var from = _pos;
+    final n = widget.themes.length;
+    if (n > 1) from += n * ((target - from) / n).roundToDouble();
+    _pos = from;
+    _posFrom = from;
+    _posTo = target;
+    if ((target - from).abs() < 0.0001) {
+      _posCtl.stop();
+      return;
+    }
+    _posCtl.forward(from: 0);
+  }
 
   /// Rasterises every card's cover + reflection one at a time between frames
   /// (nearest to the current card first), so the work is done before the
@@ -983,7 +849,12 @@ class _CoverFlowState extends State<_CoverFlow> {
       }
     }
     d.reset();
-    widget.onSelect(targetIndex);
+    if (targetIndex == widget.currentIndex) {
+      _goTo(targetIndex.toDouble());
+    } else {
+      widget.onSelect(targetIndex);
+    }
+    setState(() {});
   }
 
   /// Position relative to the centre cover on the loop: -n/2 .. n/2.
@@ -996,71 +867,44 @@ class _CoverFlowState extends State<_CoverFlow> {
     return d;
   }
 
-  // getTransform / getOpacity
-  _CardPose _poseFor(int index) {
-    final baseOffset = _rel(index).toDouble();
-    final offset =
-        baseOffset + (_drag.dragging ? _drag.offset / _kDragDivisor : 0.0);
+  /// Conveyor distance of card [i] from the strip's position, the loop's
+  /// shortest way around.
+  double _distance(int i) {
+    final n = widget.themes.length;
+    if (n == 0) return 0;
+    var d = (i - _pos) % n;
+    if (d > n / 2) d -= n;
+    return d;
+  }
+
+  // Pose as a pure function of d: integer d keeps the export's exact values
+  // (centre 1.3, sides turned 55 deg), in between is the conveyor glide.
+  _CardPose _poseFor(int i) {
+    final d = _distance(i);
+    final a = d.abs();
     final spacing = widget.isMobile ? _kSpacingMobile : _kSpacingDesktop;
-    double tx, tz, ry, s;
-    if (offset.abs() < _kCenterEpsilon) {
-      tx = 0;
-      tz = _kCenterTranslateZ;
-      ry = 0;
-      s = _kCenterScale;
-    } else {
-      final distance = offset.abs();
-      tx = (offset < 0 ? -spacing : spacing) * distance;
-      tz = _kSideZPerStep * distance;
-      ry = offset < 0 ? _kRotationDeg : -_kRotationDeg;
-      s = math.max(_kSideScaleMin, _kSideScaleBase - (distance * _kSideScaleStep));
-    }
-    return _CardPose(tx, tz, ry, s, _opacityFor(offset.abs()));
+    final sign = d < 0 ? -1.0 : 1.0;
+    final sideScale =
+        math.max(_kSideScaleMin, _kSideScaleBase - a * _kSideScaleStep);
+    final s = a < 1 ? _kCenterScale + (sideScale - _kCenterScale) * a : sideScale;
+    final tx = sign * spacing * a;
+    final tz = _kSideZPerStep * a;
+    final ry = -sign * _kRotationDeg * math.min(a, 1);
+    return _CardPose(tx, tz, ry, s, _opacityFor(a));
   }
 
-  double _opacityFor(double offset) {
-    if (offset < 0.1) return 1;
-    if (offset <= 1) return 1;
-    if (offset <= 2) return 1;
-    if (offset <= 3) return 0.95;
-    if (offset <= 4) return 0.9;
-    return math.max(0.8, 0.9 - ((offset - 4) * 0.05));
+  // Fades out toward the |d| = 6 cull edge so culling never pops.
+  double _opacityFor(double a) {
+    if (a <= 2) return 1;
+    if (a <= 3) return 0.95;
+    if (a <= 4) return 0.9;
+    if (a <= 5) return math.max(0.8, 0.9 - ((a - 4) * 0.05));
+    return math.max(0.0, 0.8 * (1 - (a - 5)));
   }
 
-  int _zIndexFor(int index) {
-    final offset = _rel(index).abs();
-    if (offset == 0) return 1000;
-    if (offset == 1) return 100;
-    if (offset == 2) return 50;
-    if (offset == 3) return 25;
-    if (offset == 4) return 15;
-    return math.max(1, 10 - offset);
-  }
-
-  /// Whether any of the card's paint (cover, reflection, shadow spill) lands
-  /// inside the viewport for [pose]. Off-screen cards are not painted at all
-  /// (they were fully outside the screen before as well).
-  bool _onScreen(_CardPose pose, double size, double originX) {
-    final o = size / 2; // transform-origin: centre of the cover box
-    final m = Matrix4.translationValues(o, o, 0)
-      ..multiply(pose.matrix())
-      ..multiply(Matrix4.translationValues(-o, -o, 0));
-    final st = m.storage;
-    const pad = 110.0;
-    var minX = double.infinity, maxX = double.negativeInfinity;
-    for (final x in const [-pad, 1.0]) {
-      for (final y in const [-pad, 1.0]) {
-        final px = x == 1.0 ? size + pad : x;
-        final py = y == 1.0 ? size * 2 + pad : y;
-        final w = st[3] * px + st[7] * py + st[15];
-        if (w <= 0.01) return true;
-        final sx = originX + (st[0] * px + st[4] * py + st[12]) / w;
-        minX = math.min(minX, sx);
-        maxX = math.max(maxX, sx);
-      }
-    }
-    return maxX > 0 && minX < widget.viewportWidth;
-  }
+  // Conveyor z: the card crossing the centre has the smaller |d| and paints
+  // over the outgoing one, every frame.
+  double _zFor(int i) => 1000 - _distance(i).abs() * 120;
 
   Widget _card(int i, double size) {
     final t = widget.themes[i];
@@ -1090,68 +934,69 @@ class _CoverFlowState extends State<_CoverFlow> {
     );
   }
 
+  Widget _cardSlot(int i, double left, double top, double coverSize) {
+    final pose = _poseFor(i);
+    return Positioned(
+      key: ValueKey('card-${widget.themes[i].id}'),
+      left: left,
+      top: top,
+      width: coverSize,
+      height: coverSize * 2, // cover + ReflectionComponent (top-full, h-full)
+      child: Opacity(
+        opacity: pose.opacity,
+        child: Transform(
+          // transform-origin: centre of the cover box
+          alignment: const Alignment(0, -0.5),
+          transform: pose.matrix(),
+          child: _card(i, coverSize),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final coverSize = widget.isMobile ? _kCoverSizeMobile : _kCoverSizeDesktop;
     final themes = widget.themes;
-    // Paint order = CSS z-index (getZIndex + 1000), ties in DOM order.
+    // Paint order = conveyor z, back to front; ties in card order.
     final visible = <int>[
       for (int i = 0; i < themes.length; i++)
-        if (_rel(i).abs() <= 6) i,
+        if (_distance(i).abs() <= 6) i,
     ]..sort((a, b) {
-        final za = _zIndexFor(a), zb = _zIndexFor(b);
+        final za = _zFor(a), zb = _zFor(b);
         if (za != zb) return za.compareTo(zb);
         return a.compareTo(b);
       });
-    // Cards are flex-centred in the stage, the stage in the viewport.
-    final originX = (widget.viewportWidth - coverSize) / 2;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (d) => _drag.begin(d.globalPosition.dx),
-      onHorizontalDragUpdate: (d) => _drag.move(d.globalPosition.dx),
+      onHorizontalDragStart: (d) {
+        _posCtl.stop();
+        _drag.begin(d.globalPosition.dx, _pos);
+        setState(() {});
+      },
+      onHorizontalDragUpdate: (d) {
+        _drag.move(d.globalPosition.dx);
+        setState(() => _pos = _drag.startPos - _drag.offset / _kDragDivisor);
+      },
       onHorizontalDragEnd: (_) => _dragEnd(),
       onHorizontalDragCancel: _dragEnd,
       child: LayoutBuilder(builder: (context, c) {
         final left = (c.maxWidth - coverSize) / 2;
         final top = (c.maxHeight - coverSize) / 2;
-        return ListenableBuilder(
-          listenable: _drag,
-          builder: (context, _) => MouseRegion(
-            cursor: _drag.dragging
-                ? SystemMouseCursors.grabbing
-                : SystemMouseCursors.grab,
+        return MouseRegion(
+          cursor: _drag.dragging
+              ? SystemMouseCursors.grabbing
+              : SystemMouseCursors.grab,
+          child: Transform(
+            // One shared perspective (container perspective: 1500px) for the
+            // whole strip, like the export's 3D container.
+            alignment: Alignment.center,
+            transform: Matrix4.identity()..setEntry(3, 2, -1 / _kPerspective),
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                for (final i in visible)
-                  Positioned(
-                    key: ValueKey('card-${themes[i].id}'),
-                    left: left,
-                    top: top,
-                    width: coverSize,
-                    height: coverSize * 2, // cover + ReflectionComponent (top-full, h-full)
-                    child: TweenAnimationBuilder<_CardPose>(
-                      tween: _CardPoseTween(end: _poseFor(i)),
-                      duration: _drag.dragging ? Duration.zero : _kCardTransition,
-                      curve: _kCardEase,
-                      builder: (context, pose, child) {
-                        if (!_onScreen(pose, coverSize, originX)) {
-                          return const SizedBox.shrink();
-                        }
-                        return Opacity(
-                          opacity: pose.opacity.clamp(0.0, 1.0),
-                          child: Transform(
-                            // transform-origin: centre of the cover box
-                            alignment: const Alignment(0, -0.5),
-                            transform: pose.matrix(),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: _card(i, coverSize),
-                    ),
-                  ),
+                for (final i in visible) _cardSlot(i, left, top, coverSize),
               ],
             ),
           ),
@@ -1709,19 +1554,24 @@ TextStyle _actionTextStyle(Color color, FontWeight weight) => _inter(TextStyle(
 class _GlassCapsule extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
-  final bool small;
-  const _GlassCapsule({super.key, required this.label, required this.onTap, this.small = false});
+  final double height;
+  const _GlassCapsule({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.height = _kChipHeight,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final h = small ? 28.0 : _kCapsuleHeight;
+    final h = height;
     final r = BorderRadius.circular(h / 2);
     const material = VMaterial.elevated;
     Widget body = CustomPaint(
       foregroundPainter: SpecularRimPainter(borderRadius: h / 2, strokeWidth: 0.6),
       child: Container(
         height: h,
-        padding: EdgeInsets.symmetric(horizontal: small ? 12 : 20),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: material.fill,
           borderRadius: r,
@@ -1733,9 +1583,7 @@ class _GlassCapsule extends StatelessWidget {
           child: Text(
             label,
             maxLines: 1,
-            style: _actionTextStyle(
-                const Color(0xFFFFFFFF), small ? FontWeight.w400 : FontWeight.w500)
-                .copyWith(fontSize: small ? 13 : 14),
+            style: _actionTextStyle(const Color(0xFFFFFFFF), FontWeight.w500),
           ),
         ),
       ),
@@ -1767,15 +1615,16 @@ class _GlassCapsule extends StatelessWidget {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// CSS transform list: perspective(1500px) [container] then
-/// translateX(tx) translateZ(tz) rotateY(ry) scale(s). CSS z points at the viewer,
-/// so the perspective term is -1/d (w = 1 - z/d), matching CSS numerically.
+/// CSS transform list minus the container perspective (it lives on the strip's
+/// parent Transform now): translateX(tx) translateZ(tz) rotateY(ry) scale(s).
+/// CSS z points at the viewer, so the parent's -1/d term (w = 1 - z/d)
+/// foreshortens from the stage centre, matching CSS numerically.
 class _CardPose {
   final double tx, tz, ryDeg, scale, opacity;
   const _CardPose(this.tx, this.tz, this.ryDeg, this.scale, this.opacity);
 
   Matrix4 matrix() {
-    final m = Matrix4.identity()..setEntry(3, 2, -1 / _kPerspective);
+    final m = Matrix4.identity();
     m.multiply(Matrix4.translationValues(tx, 0, tz));
     m.multiply(Matrix4.rotationY(ryDeg * math.pi / 180));
     m.multiply(Matrix4.diagonal3Values(scale, scale, 1));
@@ -1793,22 +1642,6 @@ class _CardPose {
 
   @override
   int get hashCode => Object.hash(tx, tz, ryDeg, scale, opacity);
-
-  static _CardPose lerp(_CardPose a, _CardPose b, double t) => _CardPose(
-        a.tx + (b.tx - a.tx) * t,
-        a.tz + (b.tz - a.tz) * t,
-        a.ryDeg + (b.ryDeg - a.ryDeg) * t,
-        a.scale + (b.scale - a.scale) * t,
-        a.opacity + (b.opacity - a.opacity) * t,
-      );
-}
-
-/// CSS transitions interpolate matching transform functions component-wise.
-class _CardPoseTween extends Tween<_CardPose> {
-  _CardPoseTween({super.end});
-
-  @override
-  _CardPose lerp(double t) => _CardPose.lerp(begin ?? end!, end!, t);
 }
 
 class _CssShadow {
@@ -1849,43 +1682,6 @@ class _CssShadowPainter extends CustomPainter {
       old.shadows != shadows || old.radius != radius;
 }
 
-/// CSS inset box-shadow (0 blur spread), painted inside the padding box.
-class _InsetShadowPainter extends CustomPainter {
-  final Offset offset;
-  final double blur;
-  final Color color;
-  final double radius;
-  const _InsetShadowPainter({
-    required this.offset,
-    required this.blur,
-    required this.color,
-    required this.radius,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final box = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
-    canvas.save();
-    canvas.clipRRect(box);
-    final hole = box.shift(offset);
-    final path = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect((Offset.zero & size).inflate(blur * 4 + 20))
-      ..addRRect(hole);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur / 2),
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _InsetShadowPainter old) =>
-      old.offset != offset || old.blur != blur || old.color != color || old.radius != radius;
-}
-
 /// CSS `linear-gradient(<angle>deg, ...)` mapped to Flutter begin/end for [size].
 LinearGradient _cssLinearGradient(
     double angleDeg, Size size, List<Color> colors, List<double> stops) {
@@ -1909,47 +1705,4 @@ TextStyle _inter(TextStyle s) => GoogleFonts.inter(textStyle: s);
 Shadow _cssDropShadow(double x, double y, double blur, Color color) {
   final r = math.max(0.0, (blur / 2 - 0.5) / 0.57735);
   return Shadow(offset: Offset(x, y), blurRadius: r, color: color);
-}
-
-/// SearchBar icon: `M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z`, stroke-width 2, round.
-class _SearchGlyphPainter extends CustomPainter {
-  final Color color;
-  const _SearchGlyphPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 24;
-    final p = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2 * k
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawCircle(Offset(10 * k, 10 * k), 7 * k, p);
-    canvas.drawLine(Offset(21 * k, 21 * k), Offset(15 * k, 15 * k), p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SearchGlyphPainter old) => old.color != color;
-}
-
-/// SearchBar clear icon: `M6 18L18 6M6 6l12 12`, stroke-width 2, round.
-class _ClearGlyphPainter extends CustomPainter {
-  final Color color;
-  const _ClearGlyphPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 24;
-    final p = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2 * k
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(6 * k, 18 * k), Offset(18 * k, 6 * k), p);
-    canvas.drawLine(Offset(6 * k, 6 * k), Offset(18 * k, 18 * k), p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ClearGlyphPainter old) => old.color != color;
 }

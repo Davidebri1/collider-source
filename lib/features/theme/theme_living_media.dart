@@ -20,8 +20,8 @@ class ThemeMedia {
     return AssetImage(src);
   }
 
-  static final ImageProvider offlineWallpaper =
-      const AssetImage(ThemeCatalog.offlineWallpaperAsset);
+  static const ImageProvider offlineWallpaper =
+      AssetImage(ThemeCatalog.offlineWallpaperAsset);
 }
 
 /// Warms the image cache for posters the user is about to see.

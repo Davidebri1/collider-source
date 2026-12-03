@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:collider_flutter/core/theme/app_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'core/theme/edge_fade.dart';
 import 'core/theme/living_stardust_overlay.dart';
 import 'core/vision/vision_kit.dart';
 import 'core/api/collider_api.dart';
@@ -14,16 +14,18 @@ import 'features/music/floating_music.dart';
 import 'models/model_def.dart';
 import 'models/theme_def.dart';
 import 'models/ticker_item.dart';
-import 'features/ticker/widgets/model_pill.dart';
-import 'features/ticker/widgets/consensus_row.dart';
 import 'features/ticker/widgets/message_zoom_overlay.dart';
 import 'features/ticker/widgets/local_history_pane.dart';
 import 'features/prompt/floating_prompt.dart';
+import 'features/nav/module_rail.dart';
 import 'features/nav/permanent_nav_bar.dart';
 import 'features/nav/side_nav_rail.dart';
 import 'features/nav/contextual_side_nav.dart';
 import 'features/apps/apps_popup_pane.dart';
+import 'features/browser/browser_bus.dart';
+import 'features/browser/browser_commands.dart';
 import 'features/wallpaper/widgets/windowless_theme_scroller.dart';
+import 'features/theme/theme_pack_store.dart';
 import 'features/drawers/history_drawer.dart';
 import 'features/drawers/music_collection_drawer.dart';
 import 'features/drawers/settings_drawer.dart';
@@ -47,27 +49,37 @@ import 'features/mediagen/gen_settings.dart';
 import 'features/mediagen/gen_options_sheet.dart';
 import 'features/mediagen/media_ticker.dart';
 import 'core/figma/figma_stage.dart';
-import 'core/figma/f_rail.dart';
 import 'features/ticker/widgets/figma_ticker.dart';
 import 'features/mediagen/figma_media_stage.dart';
-import 'core/figma/rail_specs.dart';
 import 'features/account/account_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Theme catalog: bundled fallback + cached copy now, live themes.json in background.
   await ThemeCatalog.instance.init();
+  // W3: query the store for the catalog's premium products (no-op when the
+  // store is off) and restore the last applied wallpaper.
+  unawaited(ThemePackStore.instance.refreshProducts({
+    for (final t in WallpaperCatalog.premiumThemes) t.id,
+  }));
+  final savedThemeSlug = await SharedPreferences.getInstance()
+      .then((p) => p.getString('selected_theme_slug'));
+  final initialTheme = savedThemeSlug == null
+      ? WallpaperCatalog.defaultTheme
+      : (ThemeCatalog.instance.bySlug(savedThemeSlug) ?? WallpaperCatalog.defaultTheme);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ),
   );
-  runApp(const ColliderApp());
+  runApp(ColliderApp(initialTheme: initialTheme));
 }
 
 class ColliderApp extends StatelessWidget {
-  const ColliderApp({super.key});
+  final WallpaperTheme initialTheme;
+
+  const ColliderApp({super.key, required this.initialTheme});
 
   @override
   Widget build(BuildContext context) {
@@ -76,20 +88,22 @@ class ColliderApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: const Color(0xFF07080B),
-        textTheme: GoogleFonts.instrumentSansTextTheme(ThemeData.dark().textTheme),
+        textTheme: AppFonts.instrumentSansTextTheme(ThemeData.dark().textTheme),
       ),
       // Remote theme posters resolve through the same bundle as local assets.
       builder: (context, child) => DefaultAssetBundle(
         bundle: ThemeMediaAssetBundle.instance,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: const ColliderHomeScreen(),
+      home: ColliderHomeScreen(initialTheme: initialTheme),
     );
   }
 }
 
 class ColliderHomeScreen extends StatefulWidget {
-  const ColliderHomeScreen({super.key});
+  final WallpaperTheme initialTheme;
+
+  const ColliderHomeScreen({super.key, required this.initialTheme});
 
   @override
   State<ColliderHomeScreen> createState() => _ColliderHomeScreenState();
@@ -99,6 +113,15 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   // Wallpaper state: Uninterrupted, star of the product
   WallpaperTheme _currentTheme = WallpaperCatalog.defaultTheme;
   WallpaperTheme _savedThemeBeforePreview = WallpaperCatalog.defaultTheme;
+
+  /// W3: applying a wallpaper persists the choice across restarts.
+  void _applyThemePersisted(WallpaperTheme theme) {
+    _currentTheme = theme;
+    _savedThemeBeforePreview = theme;
+    SharedPreferences.getInstance()
+        .then((p) => p.setString('selected_theme_slug', theme.id));
+  }
+
 
   // Selected models, per category, as the source keeps them (state.tsx
   // selectedModelIds: Record<Category, string[]>), max 9 each.
@@ -149,8 +172,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
   /// A send that cannot run on this link: one quiet line, the prompt goes
   /// back into the composer, nothing else changes (D59).
-  bool get _mediaShowing => _activeCategory.isMedia && (_mediaGens[_activeCategory]?.isNotEmpty ?? false);
-
   void _cannotRun(String prompt) {
     _restoreText.value = prompt;
     _notice("Can't run on this link");
@@ -209,6 +230,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
   // Contextual work surface state
   String _smartGenView = 'cards';
+  String _smartGenSearchQuery = '';
   String _smartGenBoardType = 'kanban';
   String _marketCategory = 'discover';
   String _marketSearchQuery = '';
@@ -219,11 +241,12 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// The rail ornament shows on the resting canvas and durable work surfaces only.
   bool get _railVisible {
     if (_localHistoryModel != null || _zoomedMessage != null || _browserOpen || _genOptionsOpen) return false;
-    // v8.4: the tab bar is part of each Figma frame (wechat 2013:75 / 2013:71
-    // at 540,624; Files 71-7502; Discover Market 290:4411), so it shows
-    // wherever that frame does, at the frame's own position and size.
-    if (_activeDrawer == null) return true;
-    return RailSpecs.of(_currentActiveSurface) != null && const {'files', 'market', 'smartgen', 'themes'}.contains(_activeDrawer);
+    // Smart Gen carries its own in-window rail (Cards/Canvases/Boards/Genie)
+    // and the Nimo toolbar search — the app rail would double it.
+    if (_activeDrawer == 'smartgen') return false;
+    // v8.5 (map W6): the module side nav is real pixels and shows on every
+    // surface — search actuator on top, the module's controls below it.
+    return true;
   }
 
   ActiveWorkSurface get _currentActiveSurface {
@@ -252,7 +275,13 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _currentTheme = widget.initialTheme;
+    _savedThemeBeforePreview = widget.initialTheme;
     ThemeCatalog.instance.addListener(_onCatalogChanged);
+    // Documented dev hook (theme_pack_store): ?store=reset wipes entitlements.
+    if (Uri.base.queryParameters['store'] == 'reset') {
+      ThemePackStore.instance.resetForTesting();
+    }
     if (Uri.base.queryParameters['drawer'] == 'premium') {
       _activeDrawer = 'premium';
       // Seed Plane 0 to a live premium loop before CoverFlow preview callback
@@ -501,14 +530,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     });
   }
 
-  void _newConversation() {
-    setState(() {
-      _closeAllPanes();
-      _expandedModelIds.clear();
-      _isComposerSummoned = true;
-    });
-  }
-
   // One answer open at a time (row 15): tapping a card opens it in the
   // middle; tapping it again, or the pane's close button, closes it.
   void _onTogglePill(String id) {
@@ -528,56 +549,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       if (_expandedModelIds.contains(p.modelDef.id)) return p;
     }
     return null;
-  }
-
-  ModelPill _pill(TickerItem item, {required double elevation, bool pane = false, bool narrow = false}) => ModelPill(
-        narrow: narrow,
-        key: ValueKey('${pane ? 'pane' : 'card'}-${item.modelDef.id}'),
-        item: item,
-        pane: pane,
-        elevation: elevation,
-        isExpanded: _expandedModelIds.contains(item.modelDef.id),
-        onToggleExpand: () => _onTogglePill(item.modelDef.id),
-        onSendInlineReply: (reply) => _onSendInlineReply(item.modelDef.id, reply),
-        onOpenBrowser: () => _openBrowserForTab(_browserTabs.length > 1 ? _browserTabs[1].id : 'user_default'),
-        onTapMessage: (msg) => setState(() {
-          _zoomedMessage = msg;
-          _zoomedModelDef = item.modelDef;
-        }),
-        onOpenLocalHistory: () => setState(() => _localHistoryModel = item.modelDef),
-      );
-
-  Widget _buildTicker(List<TickerItem> pills, bool isMobile) {
-    final open = _openPill(pills);
-    Widget column() => EdgeFade(
-          fadeHeight: 16,
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (int i = 0; i < pills.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 6),
-                  _pill(pills[i], elevation: pills.length <= 1 ? 1.0 : 1.0 - i / (pills.length - 1), narrow: open != null),
-                ],
-              ],
-            ),
-          ),
-        );
-    if (open == null) return column();
-    final h = (MediaQuery.of(context).size.height * (_isComposerSummoned ? 0.62 : 0.52) - 120).clamp(220.0, 520.0);
-    return SizedBox(
-      height: h,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: isMobile ? 124 : 200, child: column()),
-          const SizedBox(width: 6),
-          Expanded(child: _pill(open, elevation: 1, pane: true)),
-        ],
-      ),
-    );
   }
 
   Future<void> _onSendInlineReply(String modelId, String text) async {
@@ -932,6 +903,14 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           _activeDrawer = key == 'gallery' ? 'themes' : key;
         });
       case ActiveWorkSurface.browser:
+        // W5/W6: the browser's side nav drives the open sheet's panels.
+        if (key == 'tabs') {
+          BrowserCommands.toggleTabsOverview?.call();
+        } else if (key == 'engine') {
+          BrowserCommands.openSearchEngine?.call();
+        } else if (key == 'clear') {
+          BrowserCommands.clearCache?.call();
+        }
         break;
       case ActiveWorkSurface.files:
         setState(() {
@@ -941,51 +920,45 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     }
   }
 
-  /// v8.4: the side tab bar is the Figma frame's own tab bar, at its own
-  /// position and size in the frame of the screen it is on, scaled with it.
-  RailSpec? _railSpec() {
-    const wechat = (inset: Offset(14.6, 17.6), pitch: 69.0, tab: 44.0, bottomPad: 20.4);
-    switch (_currentActiveSurface) {
-      case ActiveWorkSurface.chat:
-        if (_activeCategory.isMedia && (_mediaGens[_activeCategory]?.isNotEmpty ?? false)) {
-          return (frame: Row13.frame, crop: Row13.cropWidth, center: Row13.center, rail: Row13.rail, inset: wechat.inset, pitch: wechat.pitch, tab: wechat.tab, bottomPad: wechat.bottomPad);
-        }
-        return (frame: Row15.frame, crop: Row15.cropWidth, center: Row15.center, rail: Row15.rail, inset: wechat.inset, pitch: wechat.pitch, tab: wechat.tab, bottomPad: wechat.bottomPad);
-      default:
-        return RailSpecs.of(_currentActiveSurface);
-    }
-  }
-
+  /// v8.5 (map W6): the module side nav — real pixels, search actuator on
+  /// top, every necessary control for the active module below it. Same
+  /// sizing as the home dock: 44 px targets, 20 px glyphs.
   Widget _buildRailLayer() {
-    final spec = _railSpec();
-    if (spec == null) return const SizedBox.shrink();
     final surface = _currentActiveSurface;
     final entries = sideRailEntries(surface);
     final key = _railKey();
-    return FigmaStage(
-      frame: spec.frame,
-      cropWidth: spec.crop,
-      center: spec.center,
-      children: [
-        Positioned(
-          left: spec.rail.left,
-          top: spec.rail.top,
-          child: FRail(
-            key: ValueKey(surface),
-            width: spec.rail.width,
-            tabInset: spec.inset,
-            pitch: spec.pitch,
-            tab: spec.tab,
-            bottomPad: spec.bottomPad,
-            iconSize: spec.tab * 0.55,
-            icons: [for (final e in entries) e.icon],
-            labels: [for (final e in entries) e.label],
-            active: entries.indexWhere((e) => e.key == key),
-            onSelect: (i) => _onRailSelect(entries[i].key),
-          ),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 12, top: 12, bottom: 84),
+        child: ModuleRail(
+          key: ValueKey(surface),
+          entries: entries,
+          activeKey: key,
+          onSelect: (k) => _onRailSelect(k),
+          onSearch: (q) => _onRailSearch(surface, q),
+          onSettings: () => setState(() => _activeDrawer = 'settings'),
         ),
-      ],
+      ),
     );
+  }
+
+  /// Rail search submits contextually: each module consumes the query its
+  /// own way (theme/market filter, smart gen overlay, files category, engine).
+  void _onRailSearch(ActiveWorkSurface surface, String q) {
+    switch (surface) {
+      case ActiveWorkSurface.market:
+      case ActiveWorkSurface.themes:
+        setState(() => _marketSearchQuery = q);
+      case ActiveWorkSurface.smartgen:
+        setState(() => _smartGenSearchQuery = q);
+      case ActiveWorkSurface.files:
+        setState(() => _filesCategory = 'search');
+      case ActiveWorkSurface.browser:
+        BrowserBus.pushSearch(q);
+      case ActiveWorkSurface.chat:
+        break;
+    }
   }
 
   Widget _buildMediaStage() => MediaStageContent(
@@ -1043,9 +1016,13 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       onSelectThemeSection: (s) {
         setState(() {
           _themeSection = s;
-          if (s == 'gallery') _activeDrawer = 'themes';
-          else if (s == 'premium') _activeDrawer = 'premium';
-          else if (s == 'music') _activeDrawer = 'music';
+          if (s == 'gallery') {
+            _activeDrawer = 'themes';
+          } else if (s == 'premium') {
+            _activeDrawer = 'premium';
+          } else if (s == 'music') {
+            _activeDrawer = 'music';
+          }
         });
       },
       browserTabs: _browserTabs,
@@ -1085,6 +1062,23 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           .where((it) => it.modelDef.categories.contains(_activeCategory))
           .take(9)
           .toList();
+    }
+
+    // W7 fallback: the ticker must render even before any answer exists
+    // (offline, no history). Synthesize an empty row per selected model so
+    // the column window is alive; answers replace these as they arrive.
+    if (categoryPills.isEmpty) {
+      categoryPills = [
+        for (final id in _selectedModelIds)
+          if (ModelRoster.byId(id) != null &&
+              ModelRoster.byId(id)!.categories.contains(_activeCategory))
+            TickerItem(
+              modelDef: ModelRoster.byId(id)!,
+              relativeTime: '',
+              summary: '',
+              conversation: const [],
+            ),
+      ];
     }
 
     final activePills = categoryPills;
@@ -1302,10 +1296,10 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
             Positioned.fill(
               child: WindowlessThemeScroller(
                 currentTheme: _currentTheme,
+                searchQuery: _marketSearchQuery,
                 onLivePreview: (theme) => setState(() => _currentTheme = theme),
                 onConfirmTheme: (theme) => setState(() {
-                  _currentTheme = theme;
-                  _savedThemeBeforePreview = theme;
+                  _applyThemePersisted(theme);
                   _activeDrawer = null;
                 }),
                 onCancel: () => setState(() {
@@ -1332,9 +1326,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                   builder: (context, musicOn, _) => (musicOn || Uri.base.queryParameters['market'] == 'alt')
                       ? PremiumMarketAltView(
                           currentTheme: _currentTheme,
+                          searchQuery: _marketSearchQuery,
                           onApplyTheme: (theme) => setState(() {
-                            _currentTheme = theme;
-                            _savedThemeBeforePreview = theme;
+                            _applyThemePersisted(theme);
                             _activeDrawer = null;
                           }),
                           onPreviewTheme: (theme) {
@@ -1346,9 +1340,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                         )
                       : FigmaViewport(width: 401.48, child: PremiumThemeMarketView(
                 currentTheme: _currentTheme,
+                searchQuery: _marketSearchQuery,
                 onApplyTheme: (theme) => setState(() {
-                  _currentTheme = theme;
-                  _savedThemeBeforePreview = theme;
+                  _applyThemePersisted(theme);
                   _activeDrawer = null;
                 }),
                 onPreviewTheme: (theme) {
@@ -1403,6 +1397,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 create: (_) => SmartGenStore(),
                 child: SmartGenScreen(
                   onClose: () => _requestSwitchSurface(null),
+                  searchQuery: _smartGenSearchQuery,
                 ),
               ),
             ),

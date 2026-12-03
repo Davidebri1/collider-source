@@ -1,6 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:collider_flutter/core/theme/app_fonts.dart';
 import 'package:flutter/services.dart';
 import '../theme/edge_fade.dart';
 import '../theme/specular_border.dart';
@@ -862,14 +862,14 @@ class VAlert extends StatelessWidget {
                 width: 270,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Column(children: [
-                  Text(title, textAlign: TextAlign.center, style: GoogleFonts.inter(fontSize: 19, height: 24 / 19, fontWeight: FontWeight.w700, color: const Color(0xF5FFFFFF))),
+                  Text(title, textAlign: TextAlign.center, style: AppFonts.inter(fontSize: 19, height: 24 / 19, fontWeight: FontWeight.w700, color: const Color(0xF5FFFFFF))),
                   if (message != null && message!.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(message!, textAlign: TextAlign.center, maxLines: messageLines, overflow: TextOverflow.ellipsis,
                         // Figma: #545454 with plus-lighter vibrancy, which reads as a
                         // light grey over the glass; Flutter text has no plus-lighter
                         // blend, so the rendered tone is used.
-                        style: GoogleFonts.inter(fontSize: 15, height: 20 / 15, color: const Color(0xA6FFFFFF))),
+                        style: AppFonts.inter(fontSize: 15, height: 20 / 15, color: const Color(0xA6FFFFFF))),
                   ],
                 ]),
               ),
@@ -896,7 +896,7 @@ class VAlert extends StatelessWidget {
                         actions[i].label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
+                        style: AppFonts.inter(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
                           color: actions[i].destructive ? const Color(0xFFFF6961) : const Color(0xF5FFFFFF),
@@ -1100,7 +1100,7 @@ class GlassMenu extends StatelessWidget {
                   r.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.white.withValues(alpha: op)),
+                  style: AppFonts.inter(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.white.withValues(alpha: op)),
                 ),
               ),
             ],

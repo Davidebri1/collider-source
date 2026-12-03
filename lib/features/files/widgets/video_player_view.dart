@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/files/file_store.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:collider_flutter/core/theme/app_fonts.dart';
 
 import '../../../core/figma/figma_stage.dart';
 import '../../../core/vision/vision_kit.dart';
@@ -178,7 +178,7 @@ class _VideoPlayerViewState extends State<VideoPlayerView> {
             transform: Matrix4.identity()..scale(fwd ? -1.0 : 1.0, 1.0, 1.0),
             child: const Icon(Icons.replay, size: 24, color: Colors.white),
           ),
-          Padding(padding: const EdgeInsets.only(top: 2), child: Text('15', style: GoogleFonts.inter(fontSize: 7, fontWeight: FontWeight.w700, color: Colors.white, decoration: TextDecoration.none))),
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text('15', style: AppFonts.inter(fontSize: 7, fontWeight: FontWeight.w700, color: Colors.white, decoration: TextDecoration.none))),
         ]),
       );
 

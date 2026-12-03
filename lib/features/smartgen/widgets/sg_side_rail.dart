@@ -133,7 +133,7 @@ class _RailButton extends StatelessWidget {
                 Text(
                   label!,
                   style: AppFonts.instrumentSans(
-                    fontSize: 8,
+                    fontSize: 11,
                     fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                     color: active
                         ? SGGlass.ink

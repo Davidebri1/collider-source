@@ -30,6 +30,9 @@ import 'theme_pack_store.dart';
 /// music widget is switched on (it docks here as the frame's play bar).
 class PremiumMarketAltView extends StatefulWidget {
   final WallpaperTheme currentTheme;
+
+  /// External query from the module rail's search actuator (map W6).
+  final String searchQuery;
   final ValueChanged<WallpaperTheme> onApplyTheme;
   final ValueChanged<WallpaperTheme> onPreviewTheme;
   final VoidCallback onClose;
@@ -38,6 +41,7 @@ class PremiumMarketAltView extends StatefulWidget {
   const PremiumMarketAltView({
     super.key,
     required this.currentTheme,
+    this.searchQuery = '',
     required this.onApplyTheme,
     required this.onPreviewTheme,
     required this.onClose,
@@ -63,6 +67,16 @@ class _PremiumMarketAltViewState extends State<PremiumMarketAltView> {
   double _drag = 0;
 
   List<WallpaperTheme> get _catalog => [...WallpaperCatalog.premiumThemes, ...WallpaperCatalog.freeThemes];
+
+  /// Catalog filtered by the rail search query (map W6).
+  List<WallpaperTheme> get _filteredCatalog {
+    final q = widget.searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _catalog;
+    return _catalog
+        .where((t) => t.name.toLowerCase().contains(q) || t.collection.toLowerCase().contains(q))
+        .toList();
+  }
+
   bool _owned(WallpaperTheme t) => !t.isPremium || _store.isUnlocked(t.id);
   WallpaperTheme? get _selected => _themes.isEmpty ? null : _themes[_index];
 
@@ -73,10 +87,17 @@ class _PremiumMarketAltViewState extends State<PremiumMarketAltView> {
     _store.addListener(_reload);
     MusicPlayer.instance.addListener(_reload);
     _store.init();
-    _themes = _catalog;
+    _themes = _filteredCatalog;
     final i = _themes.indexWhere((t) => t.id == widget.currentTheme.id);
     _index = i >= 0 ? i : 0;
     WidgetsBinding.instance.addPostFrameCallback((_) => _preview());
+  }
+
+  @override
+  void didUpdateWidget(covariant PremiumMarketAltView old) {
+    super.didUpdateWidget(old);
+    // Rail search (map W6) refilters the strip.
+    if (old.searchQuery != widget.searchQuery) _reload();
   }
 
   @override
@@ -92,7 +113,7 @@ class _PremiumMarketAltViewState extends State<PremiumMarketAltView> {
     if (!mounted) return;
     final keep = _selected?.id;
     setState(() {
-      _themes = _catalog;
+      _themes = _filteredCatalog;
       final i = keep == null ? -1 : _themes.indexWhere((t) => t.id == keep);
       _index = _themes.isEmpty ? 0 : (i >= 0 ? i : _index.clamp(0, _themes.length - 1));
     });
@@ -325,7 +346,17 @@ class _CoverCard extends StatelessWidget {
             ]),
           ),
         ),
-        Positioned(left: 8, right: 8, top: 318, child: FText(title, size: 24, weight: FontWeight.w500, align: TextAlign.center)),
+        // FittedBox shrinks long names so nothing ever truncates.
+        Positioned(
+          left: 8,
+          right: 8,
+          top: 318,
+          height: 30,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: FText(title, size: 24, weight: FontWeight.w500, align: TextAlign.center),
+          ),
+        ),
         Positioned(left: 8, right: 8, top: 350, child: FText(line2, size: 24, opacity: 0.6, align: TextAlign.center)),
       ]),
     );
@@ -364,11 +395,12 @@ class _PlayBarShell extends StatelessWidget {
   }
 }
 
-/// 417:1264 contents (bar-local px): back 16 / pause 78 / forward 128 at
-/// top 12 (40 tall); now-playing well 225 x 45 at 190,9 (black 25 %, r10):
-/// art 35 at 195,14 (r5), title Medium 12 at 238 (centre y 25), subtitle 10
-/// #C9C9C9 (centre y 39), repeat 15 at 365, ellipsis at 392; quote.bubble
-/// 446 / list.bullet 498 / speaker 550 (20 px).
+/// 417:1264 contents (bar-local px): the transport row (back / pause /
+/// forward) is removed (the queue lives in the music widget); now-playing
+/// well 225 x 45 at 16,9 (black 25 %, r10): art 35 at 21,14 (r5), title
+/// Medium 12 at 64 (centre y 25), subtitle 10 #C9C9C9 (centre y 39), repeat
+/// 15 at 365, ellipsis at 392; quote.bubble 446 / list.bullet 498 / speaker
+/// 550 (20 px).
 class _PlayBar extends StatelessWidget {
   final VoidCallback onOpenMusic;
   const _PlayBar({required this.onOpenMusic});
@@ -385,11 +417,8 @@ class _PlayBar extends StatelessWidget {
           child: VPress(onTap: onTap, tooltip: tip, child: Center(child: Icon(icon, size: size, color: Colors.white.withValues(alpha: onTap == null ? 0.4 : 1)))),
         );
     return Stack(children: [
-      btn(16, 12, 54, 40, Icons.fast_rewind_rounded, 26, 'Previous', t == null ? null : p.previous),
-      btn(78, 12, 42, 40, p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, 24, p.playing ? 'Pause' : 'Play', t == null ? null : p.toggle),
-      btn(128, 12, 54, 40, Icons.fast_forward_rounded, 26, 'Next', t == null ? null : p.next),
       Positioned(
-        left: 190,
+        left: 16,
         top: 9,
         width: 225,
         height: 45,
@@ -400,7 +429,7 @@ class _PlayBar extends StatelessWidget {
         ),
       ),
       Positioned(
-        left: 195,
+        left: 21,
         top: 14,
         width: 35,
         height: 35,
@@ -413,8 +442,8 @@ class _PlayBar extends StatelessWidget {
           ),
         ),
       ),
-      Positioned(left: 238, top: 18, width: 112, child: IgnorePointer(child: FText(t?.title ?? 'No song', size: 12, weight: FontWeight.w500))),
-      Positioned(left: 238, top: 33, width: 112, child: IgnorePointer(child: FText(t?.subtitle.isNotEmpty == true ? t!.subtitle : 'Music', size: 10, weight: FontWeight.w500, color: const Color(0xFFC9C9C9)))),
+      Positioned(left: 64, top: 18, width: 112, child: IgnorePointer(child: FText(t?.title ?? 'No song', size: 12, weight: FontWeight.w500))),
+      Positioned(left: 64, top: 33, width: 112, child: IgnorePointer(child: FText(t?.subtitle.isNotEmpty == true ? t!.subtitle : 'Music', size: 10, weight: FontWeight.w500, color: const Color(0xFFC9C9C9)))),
       btn(358, 20, 28, 24, p.repeat == MusicRepeat.one ? Icons.repeat_one_rounded : Icons.repeat_rounded, 15, 'Repeat', p.cycleRepeat),
       btn(386, 20, 26, 24, Icons.more_horiz_rounded, 16, 'Shuffle', p.toggleShuffle),
       btn(436, 16, 40, 32, Icons.format_quote_outlined, 20, 'Songs in this theme', onOpenMusic),

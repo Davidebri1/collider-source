@@ -1,25 +1,28 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import '../../../core/figma/figma_stage.dart';
 import 'package:video_player/video_player.dart';
-import '../../../models/theme_def.dart';
+
+import '../../../core/figma/figma_stage.dart';
 import '../../../core/vision/vision_kit.dart';
+import '../../../models/theme_def.dart';
 import '../../theme/theme_living_media.dart';
 import '../../theme/theme_pack_store.dart';
 
 /// REQ-06 Theme Gallery (map row 6, Vision Pro Spatial UI Kit 69-1926): the
 /// previewed wallpaper in a rounded window over the blurred room, a
 /// thumbnail strip under it whose selected frame widens.
-/// v8.3 (D53): the window's top row is Figma's: back (close, nothing
-/// changed) on the left, Expand View in the middle (the wallpaper full
-/// screen; tap to come back) and, where Figma has ⋯, Set Wallpaper (a check).
-/// Bottom: the name; a live wallpaper also gets Figma's playback bar (play /
-/// pause and scrub; no volume, the loops are silent). Figma's date line is
-/// left out. The gallery holds the free themes and the live ones you own;
-/// swipe up for the Premium market.
+/// v8.4 W4: the whole screen is laid out in real pixels - the scaled frame
+/// shipped ~7-20px controls and ~9px text, below every touch/legibility
+/// minimum. Live wallpapers loop silently: the play/scrub/volume row is gone
+/// (no progress UI anywhere here), and strip tiles show their poster in full,
+/// never centre-cropped. Bottom chrome stays: dot = close, bar = swipe down.
 class WindowlessThemeScroller extends StatefulWidget {
   final WallpaperTheme currentTheme;
+
+  /// External query from the module rail's search actuator (map W6).
+  final String searchQuery;
   final ValueChanged<WallpaperTheme> onLivePreview;
   final ValueChanged<WallpaperTheme> onConfirmTheme;
   final VoidCallback onCancel;
@@ -28,6 +31,7 @@ class WindowlessThemeScroller extends StatefulWidget {
   const WindowlessThemeScroller({
     super.key,
     required this.currentTheme,
+    this.searchQuery = '',
     required this.onLivePreview,
     required this.onConfirmTheme,
     required this.onCancel,
@@ -47,7 +51,17 @@ class _WindowlessThemeScrollerState extends State<WindowlessThemeScroller> {
   bool _expanded = false;
   ThemeShelf _shelf = ThemeShelf.free;
 
-  static const _shadow = [Shadow(color: Color(0x99000000), blurRadius: 16)];
+  // Strip geometry (real px, W4): selected >= 96 tall, neighbours >= 64,
+  // 12px gaps, tiles at the poster's own 16:9 so no tile centre-crops.
+  static const double _tileH = 96;
+  static const double _tileHNb = 64;
+  static const double _tileGap = 12;
+  static const double _tileAspect = 16 / 9;
+
+  // The window keeps the frame's 725 x 730 proportions at real px; the cap
+  // keeps it from blowing up on wide desktop windows.
+  static const double _winAspect = 725 / 730;
+  static const double _winMaxW = 560;
 
   @override
   void initState() {
@@ -61,12 +75,35 @@ class _WindowlessThemeScrollerState extends State<WindowlessThemeScroller> {
     ThemePackStore.instance.init();
   }
 
-  List<WallpaperTheme> get _freeShelf => WallpaperCatalog.freeThemes;
+  @override
+  void didUpdateWidget(covariant WindowlessThemeScroller old) {
+    super.didUpdateWidget(old);
+    // Rail search (map W6) refilters the shelves.
+    if (old.searchQuery != widget.searchQuery) {
+      setState(() {
+        if (!_premiumShelf.any((x) => x.id == _previewed.id) &&
+            !_freeShelf.any((x) => x.id == _previewed.id) &&
+            _shelf == ThemeShelf.premium &&
+            _premiumShelf.isNotEmpty) {
+          _previewed = _premiumShelf.first;
+        }
+      });
+    }
+  }
+
+  List<WallpaperTheme> get _freeShelf => _filtered(WallpaperCatalog.freeThemes);
 
   /// Every premium pack is browsable here. Ownership is the market's call,
   /// not the gallery's: hiding the packs until the store is open left this
   /// shelf empty and the strip with nothing to show.
-  List<WallpaperTheme> get _premiumShelf => WallpaperCatalog.premiumThemes;
+  List<WallpaperTheme> get _premiumShelf => _filtered(WallpaperCatalog.premiumThemes);
+
+  /// Rail search filter (map W6): name contains the query.
+  List<WallpaperTheme> _filtered(List<WallpaperTheme> list) {
+    final q = widget.searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return list;
+    return list.where((t) => t.name.toLowerCase().contains(q)).toList();
+  }
 
   /// Browsing never touches the applied wallpaper. The preview moves inside
   /// the gallery; the room behind it and the app's own background stay on the
@@ -90,61 +127,190 @@ class _WindowlessThemeScrollerState extends State<WindowlessThemeScroller> {
 
   List<WallpaperTheme> get _themes => _shelf == ThemeShelf.free ? _freeShelf : _premiumShelf;
 
-  /// 2670_group: the selected theme 86 x 86 at x 921.6, five 50 x 86
-  /// neighbours each side 60 apart (614.6 .. 904.6 / 1024.6 .. 1314.6),
-  /// fading toward the ends.
-  List<Widget> _strip(List<WallpaperTheme> themes) {
-    if (themes.isEmpty) return const [];
+  /// Real-pixel gallery (W4): window, shelf pills, strip and window bar laid
+  /// out in logical px, replacing the scaled stage whose controls were
+  /// ~7-20px and whose text fell under 13px.
+  Widget _gallery(List<WallpaperTheme> themes, EdgeInsets pad) {
+    return Padding(
+      // Reserve the module rail's strip so the window never sits under it.
+      padding: const EdgeInsets.only(left: 72),
+      child: Column(
+        children: [
+          SizedBox(height: pad.top + 12),
+        Expanded(
+          child: Center(
+            child: LayoutBuilder(builder: (context, bc) {
+              final winW =
+                  math.max(120.0, math.min(math.min(bc.maxWidth - 32, bc.maxHeight * _winAspect), _winMaxW));
+              return SizedBox(
+                width: winW,
+                height: winW / _winAspect,
+                child: _PreviewWindow(
+                  key: ValueKey('win-${_previewed.id}'),
+                  theme: _previewed,
+                  onBack: widget.onCancel,
+                  onExpand: () => setState(() => _expanded = true),
+                  onSet: () => widget.onConfirmTheme(_previewed),
+                ),
+              );
+            }),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _ShelfSelector(
+          shelf: _shelf,
+          freeCount: _freeShelf.length,
+          premiumCount: _premiumShelf.length,
+          onChanged: _setShelf,
+        ),
+        const SizedBox(height: 12),
+        _stripBox(themes),
+        const SizedBox(height: 4),
+        _windowBar(),
+        SizedBox(height: math.max(12.0, pad.bottom)),
+        ],
+      ),
+    );
+  }
+
+  /// Real-pixel strip (W4): selected tile centred and widened, neighbours at
+  /// 16:9 around it, drag flips themes, the mask fades the strip's ends.
+  Widget _stripBox(List<WallpaperTheme> themes) {
+    if (themes.isEmpty) return const SizedBox(height: _tileH);
     // A preview that is not on this shelf (the shelf just switched, or the
     // catalog changed under us) must still draw a strip: fall back to the
     // head of the list instead of rendering nothing at all.
     var sel = themes.indexWhere((t) => t.id == _previewed.id);
     if (sel < 0) sel = 0;
-    final out = <Widget>[];
-    for (var k = -5; k <= 5; k++) {
-      final i = sel + k;
-      if (i < 0 || i >= themes.length) continue;
-      final t = themes[i];
-      final left = k == 0 ? 921.6 : (k < 0 ? 904.6 - 50 - (-k - 1) * 60 : 1024.6 + (k - 1) * 60);
-      final w = k == 0 ? 86.0 : 50.0;
-      final fade = k.abs() <= 3 ? 1.0 : (k.abs() == 4 ? 0.6 : 0.3);
-      out.add(Positioned(
-        left: left,
-        top: 845,
-        width: w,
-        height: 86,
-        child: Semantics(
-          button: true,
-          selected: k == 0,
-          label: t.name,
-          child: GestureDetector(
-            onTap: () => _select(t),
-            onHorizontalDragEnd: (d) {
-              final v = d.primaryVelocity ?? 0;
-              if (v.abs() < 100) return;
-              final j = (sel + (v < 0 ? 1 : -1)).clamp(0, themes.length - 1);
-              _select(themes[j]);
-            },
-            child: Opacity(
-              opacity: fade,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Backing so a theme whose poster is still loading, or
-                    // missing, still reads as a tile instead of a hole.
-                    const ColoredBox(color: Color(0x33FFFFFF)),
-                    ThemePosterImage(theme: t, fit: BoxFit.cover, filterQuality: FilterQuality.medium),
-                  ],
-                ),
+    return SizedBox(
+      height: _tileH,
+      child: EdgeFadeHorizontal(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragEnd: (d) {
+            final v = d.primaryVelocity ?? 0;
+            if (v.abs() < 100) return;
+            final j = (sel + (v < 0 ? 1 : -1)).clamp(0, themes.length - 1);
+            _select(themes[j]);
+          },
+          child: LayoutBuilder(builder: (context, bc) {
+            const selW = _tileH * _tileAspect;
+            const nbW = _tileHNb * _tileAspect;
+            final selLeft = bc.maxWidth / 2 - selW / 2;
+            return Stack(
+              children: [
+                for (var k = -6; k <= 6; k++)
+                  if (sel + k >= 0 && sel + k < themes.length)
+                    _stripTile(themes, sel, k, selLeft: selLeft, selW: selW, nbW: nbW),
+              ],
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  AnimatedPositioned _stripTile(
+    List<WallpaperTheme> themes,
+    int sel,
+    int k, {
+    required double selLeft,
+    required double selW,
+    required double nbW,
+  }) {
+    final i = sel + k;
+    final selected = k == 0;
+    final h = selected ? _tileH : _tileHNb;
+    final w = selected ? selW : nbW;
+    final left = selected
+        ? selLeft
+        : k < 0
+            ? selLeft - (-k) * (_tileGap + nbW)
+            : selLeft + selW + _tileGap + (k - 1) * (_tileGap + nbW);
+    return AnimatedPositioned(
+      key: ValueKey(themes[i].id),
+      duration: VMotion.base,
+      curve: Curves.easeOutCubic,
+      left: left,
+      top: (_tileH - h) / 2,
+      width: w,
+      height: h,
+      child: _tile(themes[i], selected: selected, distance: k.abs()),
+    );
+  }
+
+  Widget _tile(WallpaperTheme t, {required bool selected, required int distance}) {
+    // Depth fade toward the ends; the mask fades the strip's screen edges.
+    final fade = distance <= 3 ? 1.0 : (distance == 4 ? 0.7 : 0.45);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: t.name,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _select(t),
+        child: Opacity(
+          opacity: fade,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Backing so a theme whose poster is still loading, or
+                // missing, still reads as a tile instead of a hole.
+                const ColoredBox(color: Color(0x33FFFFFF)),
+                // Contain, never cover: the poster shows in full (W4); the
+                // 16:9 tile matches the poster aspect, so it fills edge to edge.
+                ThemePosterImage(theme: t, fit: BoxFit.contain, filterQuality: FilterQuality.medium),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// visionOS window bar at real px: the dot closes on tap, the grabber on a
+  /// swipe down; both keep a 44px hit target.
+  Widget _windowBar() {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Semantics(
+        button: true,
+        label: 'Close',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onCancel,
+          child: const SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: SizedBox(
+                width: 12,
+                height: 12,
+                child: DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0x99FFFFFF))),
               ),
             ),
           ),
         ),
-      ));
-    }
-    return out;
+      ),
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragEnd: (d) {
+          if ((d.primaryVelocity ?? 0) > 200) widget.onCancel();
+        },
+        child: SizedBox(
+          width: 120,
+          height: 44,
+          child: Center(
+            child: Container(
+              width: 120,
+              height: 5,
+              decoration: BoxDecoration(color: const Color(0x99FFFFFF), borderRadius: BorderRadius.circular(2.5)),
+            ),
+          ),
+        ),
+      ),
+    ]);
   }
 
   @override
@@ -162,8 +328,8 @@ class _WindowlessThemeScrollerState extends State<WindowlessThemeScroller> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // The room, blurred (Figma: the environment behind the window).
-              // It tracks the wallpaper that is actually applied, not the theme
+              // The room, blurred (the environment behind the window). It
+              // tracks the wallpaper that is actually applied, not the theme
               // being browsed: looking around must not repaint the room.
               Positioned.fill(
                 child: AnimatedSwitcher(
@@ -191,83 +357,9 @@ class _WindowlessThemeScrollerState extends State<WindowlessThemeScroller> {
                 Positioned(
                   left: VSpace.md,
                   top: pad.top + VSpace.sm,
-                  child: VCircleButton(icon: Icons.fullscreen_exit_rounded, floating: true, tooltip: 'Back', onTap: () => setState(() => _expanded = false)),
+                  child: VCircleButton(icon: Icons.fullscreen_exit_rounded, floating: true, size: 44, tooltip: 'Back', onTap: () => setState(() => _expanded = false)),
                 ),
-              // v8.4: Photos - Memories 69:1926 (1920 x 1080) at its own
-              // geometry, scaled as one unit: window 725 x 730 at (597.5, 95),
-              // thumbnail strip at y 845, window controls at (855.6, 971);
-              // crop = the window's own width (725), centred, no margin.
-              if (!_expanded)
-                Positioned.fill(
-                  child: FigmaStage(
-                    frame: const Size(1920, 1080),
-                    cropWidth: 725,
-                    center: const Offset(960, 540),
-                    // Everything this screen owns: shelf switch (x 358) through the
-                    // rightmost strip tile (x 1314.6) and down to the window
-                    // controls (y 991), so any aspect ratio scales the whole
-                    // gallery down instead of cropping one edge off it.
-                    contentSize: const Size(957, 896),
-                    contentCenter: const Offset(836, 543),
-                    children: [
-                      Positioned(
-                        left: 597.5,
-                        top: 95,
-                        width: 725,
-                        height: 730,
-                        child: _PreviewWindow(
-                          key: ValueKey('win-${_previewed.id}'),
-                          theme: _previewed,
-                          onBack: widget.onCancel,
-                          onExpand: () => setState(() => _expanded = true),
-                          onSet: () => widget.onConfirmTheme(_previewed),
-                        ),
-                      ),
-                      Positioned(
-                        left: 358,
-                        top: 352,
-                        width: 212,
-                        child: _ShelfSelector(
-                          shelf: _shelf,
-                          freeCount: _freeShelf.length,
-                          premiumCount: _premiumShelf.length,
-                          onChanged: _setShelf,
-                        ),
-                      ),
-                      ..._strip(themes),
-                      // Window controls: dot = close, bar = swipe down to close.
-                      Positioned(
-                        left: 855.6,
-                        top: 966,
-                        width: 181,
-                        height: 24,
-                        child: Row(children: [
-                          Semantics(
-                            button: true,
-                            label: 'Close',
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: widget.onCancel,
-                              child: Container(
-                                width: 24,
-                                height: 24,
-                                alignment: Alignment.centerLeft,
-                                child: Container(width: 14, height: 14, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x99FFFFFF))),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          GestureDetector(
-                            onVerticalDragEnd: (d) {
-                              if ((d.primaryVelocity ?? 0) > 200) widget.onCancel();
-                            },
-                            child: Container(width: 143, height: 12, decoration: BoxDecoration(color: const Color(0x99FFFFFF), borderRadius: BorderRadius.circular(6))),
-                          ),
-                        ]),
-                      ),
-                    ],
-                  ),
-                ),
+              if (!_expanded) Positioned.fill(child: _gallery(themes, pad)),
             ],
           ),
         );
@@ -276,11 +368,9 @@ class _WindowlessThemeScrollerState extends State<WindowlessThemeScroller> {
   }
 }
 
-/// The floating shelf switch: Free Themes with Premium Themes just below it.
-///
-/// The group dissolves into the room above and below rather than sitting on a
-/// hard edge, and the shelf you are not looking at recedes instead of
-/// disappearing, so the switch reads as one object with two ends.
+/// The shelf switch: Free Themes and Premium Themes pills side by side.
+/// v8.4 W4: real px (the scaled one rendered its labels at ~6px); the shelf
+/// you are not looking at recedes instead of disappearing.
 class _ShelfSelector extends StatelessWidget {
   final ThemeShelf shelf;
   final int freeCount;
@@ -306,11 +396,11 @@ class _ShelfSelector extends StatelessWidget {
         child: AnimatedOpacity(
           duration: VMotion.base,
           curve: Curves.easeOutCubic,
-          opacity: active ? 1.0 : 0.46,
+          opacity: active ? 1.0 : 0.55,
           child: AnimatedContainer(
             duration: VMotion.base,
             curve: Curves.easeOutCubic,
-            height: 46,
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(VRadius.full),
@@ -321,9 +411,10 @@ class _ShelfSelector extends StatelessWidget {
               ),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                FText(label, size: 15, height: 20, weight: active ? FontWeight.w700 : FontWeight.w500),
+                FText(label, size: 14, height: 18, weight: active ? FontWeight.w700 : FontWeight.w500),
+                const SizedBox(width: 8),
                 FText('$count', size: 13, height: 18, weight: FontWeight.w600, opacity: active ? 0.72 : 0.5),
               ],
             ),
@@ -335,23 +426,18 @@ class _ShelfSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EdgeFade(
-      fadeHeight: 22,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _pill(ThemeShelf.free, 'Free Themes', freeCount),
-          const SizedBox(height: 10),
-          _pill(ThemeShelf.premium, 'Premium Themes', premiumCount),
-        ],
-      ),
-    );
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _pill(ThemeShelf.free, 'Free Themes', freeCount),
+      const SizedBox(width: 10),
+      _pill(ThemeShelf.premium, 'Premium Themes', premiumCount),
+    ]);
   }
 }
 
-/// The rounded preview window: wallpaper, top controls, name and, for a
-/// live wallpaper, the playback bar.
+/// The rounded preview window: wallpaper, 44px chrome (back / Expand View /
+/// Set Wallpaper) and the theme name. Live themes loop silently behind the
+/// poster - W4 removed the play/scrub/volume row; a looping wallpaper needs
+/// no controls and no progress indicator.
 class _PreviewWindow extends StatefulWidget {
   final WallpaperTheme theme;
   final VoidCallback onBack;
@@ -365,7 +451,6 @@ class _PreviewWindow extends StatefulWidget {
 
 class _PreviewWindowState extends State<_PreviewWindow> {
   VideoPlayerController? _c;
-  double? _scrub;
 
   @override
   void initState() {
@@ -374,9 +459,9 @@ class _PreviewWindowState extends State<_PreviewWindow> {
     if (widget.theme.isLive && url != null) {
       final c = VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
       _c = c;
+      // Loops silently (W4); with no player row there is no per-frame listener.
       c.setLooping(true);
       c.setVolume(0);
-      c.addListener(_tick);
       c.initialize().then((_) {
         if (!mounted) return;
         c.play();
@@ -385,174 +470,107 @@ class _PreviewWindowState extends State<_PreviewWindow> {
     }
   }
 
-  void _tick() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    _c?.removeListener(_tick);
     _c?.dispose();
     super.dispose();
   }
 
-  Widget _capsule(Widget child) => ClipRRect(
-        borderRadius: BorderRadius.circular(VRadius.full),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(color: const Color(0x66808080), borderRadius: BorderRadius.circular(VRadius.full)),
-            child: child,
-          ),
-        ),
-      );
-
-  Widget _circle(IconData icon, String label, VoidCallback onTap, {double iconSize = 24}) => Semantics(
+  Widget _chromeCircle(IconData icon, String label, VoidCallback onTap) => Semantics(
         button: true,
         label: label,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: FGlass(
-            width: 50,
-            height: 50,
-            radius: BorderRadius.circular(25),
+            width: 44,
+            height: 44,
+            radius: BorderRadius.circular(22),
             fill: const Color(0x4D808080),
             blur: 50,
-            child: Icon(icon, size: iconSize, color: Colors.white),
+            child: Icon(icon, size: 22, color: Colors.white),
           ),
         ),
       );
 
-  // Window 725 x 730 (radius 46); header (27.1, 29.5): back 50 / Expand View
-  // 180 x 46 at x 275.1 / right 50 at x 653.1; title (45.1, 594) + date line
-  // at +33; player at (45.1, 673): play 21 x 22, bar at +60 (524), volume.
+  // The capsule itself is 40 tall inside a 44px hit box (W4 touch minimum).
+  Widget _expandCapsule() => Semantics(
+        button: true,
+        label: 'Expand View',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onExpand,
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            child: FGlass(
+              radius: BorderRadius.circular(20),
+              fill: const Color(0x4D808080),
+              blur: 50,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.open_in_full_rounded, size: 18, color: Colors.white),
+                SizedBox(width: 8),
+                FText('Expand View', size: 14, height: 18, weight: FontWeight.w600),
+              ]),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final t = widget.theme;
     final c = _c;
     final ready = c != null && c.value.isInitialized;
-    final dur = ready ? c.value.duration.inMilliseconds : 0;
-    final frac = _scrub ?? (dur > 0 ? c!.value.position.inMilliseconds / dur : 0.0);
-    final sub = [if (t.collection.isNotEmpty) t.collection, t.isLive ? 'Live wallpaper' : 'Still'].join(' · ');
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(46),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ThemePosterImage(theme: t, fit: BoxFit.cover, fullBleed: true),
-          if (ready)
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
-            ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x26000000), Color(0x00000000), Color(0x00000000), Color(0x80000000)],
-                stops: [0, 0.2, 0.65, 1],
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), boxShadow: VShadow.heavy),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ThemePosterImage(theme: t, fit: BoxFit.cover, fullBleed: true),
+            if (ready)
+              FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
               ),
-            ),
-          ),
-          Positioned(left: 27.1, top: 29.5, child: _circle(Icons.chevron_left_rounded, 'Back', widget.onBack, iconSize: 28)),
-          Positioned(
-            left: 275.1,
-            top: 31.5,
-            width: 180,
-            height: 46,
-            child: Semantics(
-              button: true,
-              label: 'Expand View',
-              child: GestureDetector(
-                onTap: widget.onExpand,
-                child: FGlass(
-                  radius: BorderRadius.circular(23),
-                  fill: const Color(0x4D808080),
-                  blur: 50,
-                  child: Row(children: const [
-                    SizedBox(width: 12),
-                    Icon(Icons.open_in_full_rounded, size: 20, color: Colors.white),
-                    SizedBox(width: 12),
-                    FText('Expand View', size: 16, height: 20, weight: FontWeight.w600),
-                  ]),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x26000000), Color(0x00000000), Color(0x00000000), Color(0x80000000)],
+                  stops: [0, 0.2, 0.65, 1],
                 ),
               ),
             ),
-          ),
-          Positioned(left: 653.1, top: 29.5, child: _circle(Icons.check_rounded, 'Set Wallpaper', widget.onSet)),
-          Positioned(
-            left: 45.1,
-            top: 589,
-            width: 640,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              FText(t.name, size: 22, height: 28, weight: FontWeight.w700),
-              const SizedBox(height: 10),
-              FText(sub, size: 14, height: 16, opacity: 0.7),
-            ]),
-          ),
-          if (ready)
+            // Chrome at real px (W4): back / Expand View / Set Wallpaper, all
+            // on a 44px hit target, text >= 13.
             Positioned(
-              left: 45.1,
-              top: 673,
-              width: 646,
-              height: 22,
-              child: Row(children: [
-                Semantics(
-                  button: true,
-                  label: c.value.isPlaying ? 'Pause' : 'Play',
-                  child: GestureDetector(
-                    onTap: () => c.value.isPlaying ? c.pause() : c.play(),
-                    child: SizedBox(width: 21, height: 22, child: Icon(c.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 24, color: Colors.white)),
-                  ),
-                ),
-                const SizedBox(width: 39),
-                SizedBox(
-                  width: 524,
-                  height: 22,
-                  child: LayoutBuilder(builder: (ctx, bc) {
-                    void seek(double x) {
-                      final v = (x / bc.maxWidth).clamp(0.0, 1.0);
-                      setState(() => _scrub = v);
-                    }
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
-                      onTapDown: (d) => seek(d.localPosition.dx),
-                      onHorizontalDragEnd: (_) {
-                        c.seekTo(Duration(milliseconds: (dur * (_scrub ?? 0)).round()));
-                        setState(() => _scrub = null);
-                      },
-                      onTapUp: (_) {
-                        c.seekTo(Duration(milliseconds: (dur * (_scrub ?? 0)).round()));
-                        setState(() => _scrub = null);
-                      },
-                      child: Stack(alignment: Alignment.centerLeft, children: [
-                        Container(height: 4, decoration: BoxDecoration(color: const Color(0x4DFFFFFF), borderRadius: BorderRadius.circular(2))),
-                        FractionallySizedBox(
-                          widthFactor: frac.clamp(0.0, 1.0),
-                          child: Container(height: 4, decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2))),
-                        ),
-                      ]),
-                    );
-                  }),
-                ),
-                const SizedBox(width: 34),
-                Semantics(
-                  button: true,
-                  label: c.value.volume > 0 ? 'Mute' : 'Sound',
-                  child: GestureDetector(
-                    onTap: () => c.setVolume(c.value.volume > 0 ? 0 : 1),
-                    child: SizedBox(width: 28, height: 21, child: Icon(c.value.volume > 0 ? Icons.volume_up_rounded : Icons.volume_off_rounded, size: 22, color: Colors.white)),
-                  ),
-                ),
-              ]),
+              left: 12,
+              right: 12,
+              top: 12,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _chromeCircle(Icons.chevron_left_rounded, 'Back', widget.onBack),
+                  _expandCapsule(),
+                  _chromeCircle(Icons.check_rounded, 'Set Wallpaper', widget.onSet),
+                ],
+              ),
             ),
-        ],
+            // Name only (W4 text scrub): no sentences, no metadata line.
+            Positioned(
+              left: 20,
+              right: 20,
+              bottom: 16,
+              child: FText(t.name, size: 18, height: 24, weight: FontWeight.w700),
+            ),
+          ],
+        ),
       ),
     );
   }
