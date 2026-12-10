@@ -186,6 +186,20 @@ const double _kCapsuleHeight = 34;
 const double _kLabelsBlockHeight =
     8 + 28 + 8 + _kSongsBlockHeight + 16 + _kActionHeight + 8;
 
+// Phone layout (David, Dec 10): the market fills the screen and the theme's
+// identity sits at the bottom left, like the free gallery's title block (the
+// "04 / 05" counter, the name, the songs, the price). The cover flow takes the
+// space above it. Desktop keeps the export's centred label form.
+const double _kInfoLeft = 20;
+const double _kInfoGap = 10;
+const double _kCounterHeight = 15;
+const double _kTitleHeight = 30;
+const double _kInfoTopGap = 6;
+const double _kInfoSongsGap = 12;
+const double _kInfoActionGap = 14;
+/// The cover flow never shrinks below this on a phone.
+const double _kPhoneStageMin = 280;
+
 // Not-owned dim on covers (DEVIATIONS.md D5): black 45% over the face, the
 // reflection multiplied by the same 0.55.
 const double _kUnownedCardDim = 0.45;
@@ -464,14 +478,36 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       const mainTop =
           _kHeaderHeight + _kSearchPad + _kSearchHeight + _kSearchHintGap + _kSearchPad;
       final mainHeight = math.max(0.0, h - mainTop - barReserve);
-      const contentHeight =
-          _kStageHeight + _kLabelsMarginTop + _kLabelsBlockHeight;
-      final contentTop =
-          mainTop + math.max(0.0, (mainHeight - contentHeight) / 2);
-      final stageTop = contentTop;
-      final labelsTop = stageTop + _kStageHeight + _kLabelsMarginTop;
       final contentWidth = w - _kMainPadX * 2;
       final searchWidth = math.min(w - _kSearchPad * 2, _kSearchMaxWidth);
+
+      // The market's own width decides - it is a phone-width column today
+      // (the Settings pane). Narrow: the identity block is anchored at the
+      // bottom left and the cover flow takes the space above it (David, Dec
+      // 10). A wide host keeps the export's centred label form.
+      final phone = isMobile;
+      final infoFull = phone ? _phoneInfoHeight(selected, withSongs: true) : 0.0;
+      final infoShort = phone ? _phoneInfoHeight(selected, withSongs: false) : 0.0;
+      // A short screen drops the songs first: the counter, the name and the
+      // price always stay visible.
+      final infoHeight = (mainHeight - infoFull - _kInfoGap < _kPhoneStageMin)
+          ? infoShort
+          : infoFull;
+      final withSongs = infoHeight == infoFull;
+      final stageHeight = phone
+          ? math.max(
+              _kPhoneStageMin,
+              math.min(_kStageHeight, mainHeight - infoHeight - _kInfoGap))
+          : _kStageHeight;
+      final stageTop = phone
+          ? mainTop
+          : mainTop +
+              math.max(
+                  0.0,
+                  (mainHeight -
+                          (_kStageHeight + _kLabelsMarginTop + _kLabelsBlockHeight)) /
+                      2);
+      final labelsTop = stageTop + stageHeight + _kLabelsMarginTop;
 
       // Search input (backdrop-blur-sm 8px) blur element, hosted by the
       // ambient on web (the empty header strip no longer paints; see below).
@@ -560,20 +596,38 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
 
               // No search results: an empty stage, no copy (v8.3, D45).
               if (_themes.isNotEmpty && selected != null) ...[
-                // Label form (z 250) sits under the CoverFlow wrapper (z 300)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: labelsTop,
-                  height: _kLabelsBlockHeight,
-                  // Top-aligned: with songs the column fills the block exactly
-                  // (as before); without songs it ends under the name.
-                  // Hidden under the detail view so the name shows once.
-                  child: Opacity(opacity: _exploded ? 0 : 1, child: Align(
-                    alignment: Alignment.topCenter,
-                    child: _buildLabels(selected, contentWidth),
-                  )),
-                ),
+                // Narrow host (the phone pane): the theme's identity block
+                // sits at the bottom left of the screen (counter, name, songs,
+                // price) - the free gallery's title block, moved here.
+                if (phone)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: barReserve,
+                    child: Opacity(opacity: _exploded ? 0 : 1, child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: _kInfoLeft),
+                        child:
+                            _buildInfo(selected, contentWidth, withSongs: withSongs),
+                      ),
+                    )),
+                  )
+                else
+                  // Label form (z 250) sits under the CoverFlow wrapper (z 300)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: labelsTop,
+                    height: _kLabelsBlockHeight,
+                    // Top-aligned: with songs the column fills the block exactly
+                    // (as before); without songs it ends under the name.
+                    // Hidden under the detail view so the name shows once.
+                    child: Opacity(opacity: _exploded ? 0 : 1, child: Align(
+                      alignment: Alignment.topCenter,
+                      child: _buildLabels(selected, contentWidth),
+                    )),
+                  ),
                 // CoverFlow wrapper
                 Positioned(
                   // v9.1.6: dead centre; the old side-nav offset (76 px) is gone
@@ -581,11 +635,11 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                   left: _kMainPadX,
                   right: _kMainPadX,
                   top: stageTop,
-                  height: _kStageHeight,
+                  height: stageHeight,
                   child: Center(
                     child: SizedBox(
                       width: math.min(contentWidth, _kStageMaxWidth),
-                      height: _kStageHeight,
+                      height: stageHeight,
                       child: _CoverFlow(
                         themes: _themes,
                         currentIndex: _currentIndex,
@@ -750,41 +804,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
             ),
             if (tracks.isNotEmpty) ...[
               const SizedBox(height: 8),
-              // Cinematic fade-in per theme: a slow ease-out rise from 0, run on
-              // every theme change (keyed by theme, so it restarts even when
-              // the previous theme had no songs and the wheel was absent).
-              TweenAnimationBuilder<double>(
-                key: ValueKey('songs-fade-${t.id}'),
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.easeOutCubic,
-                builder: (context, v, child) => Opacity(
-                  opacity: v,
-                  child: Transform.translate(offset: Offset(0, (1 - v) * 10), child: child),
-                ),
-                child: SongWheel(
-                  key: ValueKey('songs-${t.id}-${tracks.length}'),
-                  tracks: tracks,
-                  queueId: 'theme:${t.id}',
-                  width: wheelWidth,
-                  itemExtent: _kSongRowExtent,
-                  maxVisible: _kSongSlots,
-                  centerStyle: _inter(TextStyle(
-                    fontSize: 16,
-                    height: 24 / 16,
-                    fontWeight: FontWeight.w400,
-                    color: const Color(0xFFFFFFFF),
-                    shadows: [_cssDropShadow(0, 3, 3, const Color(0x1F000000))],
-                  )),
-                  sideStyle: _inter(TextStyle(
-                    fontSize: 14,
-                    height: 20 / 14,
-                    fontWeight: FontWeight.w300,
-                    color: _kGray400,
-                    shadows: [_cssDropShadow(0, 3, 3, const Color(0x1F000000))],
-                  )),
-                ),
-              ),
+              _buildSongs(t, tracks, wheelWidth),
               const SizedBox(height: 16), // mb-4
             ] else
               // No songs: no reserved rows, the action sits under the name.
@@ -792,6 +812,124 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
             SizedBox(height: _kActionHeight, child: Center(child: _buildAction(t))),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The theme's songs as a vertical carousel (SongWheel).
+  Widget _buildSongs(WallpaperTheme t, List<MusicTrack> tracks, double wheelWidth) {
+    // Cinematic fade-in per theme: a slow ease-out rise from 0, run on
+    // every theme change (keyed by theme, so it restarts even when
+    // the previous theme had no songs and the wheel was absent).
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('songs-fade-${t.id}'),
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, child) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, (1 - v) * 10), child: child),
+      ),
+      child: SongWheel(
+        key: ValueKey('songs-${t.id}-${tracks.length}'),
+        tracks: tracks,
+        queueId: 'theme:${t.id}',
+        width: wheelWidth,
+        itemExtent: _kSongRowExtent,
+        maxVisible: _kSongSlots,
+        centerStyle: _inter(TextStyle(
+          fontSize: 16,
+          height: 24 / 16,
+          fontWeight: FontWeight.w400,
+          color: const Color(0xFFFFFFFF),
+          shadows: [_cssDropShadow(0, 3, 3, const Color(0x1F000000))],
+        )),
+        sideStyle: _inter(TextStyle(
+          fontSize: 14,
+          height: 20 / 14,
+          fontWeight: FontWeight.w300,
+          color: _kGray400,
+          shadows: [_cssDropShadow(0, 3, 3, const Color(0x1F000000))],
+        )),
+      ),
+    );
+  }
+
+  /// Height of the phone identity block: counter, name, songs, price.
+  double _phoneInfoHeight(WallpaperTheme? t, {required bool withSongs}) {
+    if (t == null) return 0;
+    var h = _kCounterHeight + _kInfoTopGap + _kTitleHeight;
+    if (withSongs && MusicPlayer.themeTracks(t.id).isNotEmpty) {
+      h += _kInfoSongsGap + _kSongsBlockHeight;
+    }
+    return h + _kInfoActionGap + _kActionHeight;
+  }
+
+  /// Phone identity block, anchored at the bottom left of the screen: the
+  /// counter ("04 / 117"), the theme's name, its songs and the price. This is
+  /// the free gallery's title block, in the market.
+  Widget _buildInfo(WallpaperTheme t, double maxWidth, {required bool withSongs}) {
+    final tracks =
+        withSongs ? MusicPlayer.themeTracks(t.id) : const <MusicTrack>[];
+    final wheelWidth = math.min(maxWidth - _kInfoLeft * 2, 300.0);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 04 / 117
+          SizedBox(
+            height: _kCounterHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${(_currentIndex + 1).toString().padLeft(2, '0')} / ${_themes.length.toString().padLeft(2, '0')}',
+                style: _inter(TextStyle(
+                  fontSize: 11,
+                  height: _kCounterHeight / 11,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: 2,
+                  color: const Color(0xB3FFFFFF),
+                  shadows: [_cssDropShadow(0, 2, 3, const Color(0x26000000))],
+                )),
+              ),
+            ),
+          ),
+          const SizedBox(height: _kInfoTopGap),
+          // The name is never truncated: it scales down instead.
+          SizedBox(
+            height: _kTitleHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _displayName(t),
+                  maxLines: 1,
+                  textAlign: TextAlign.left,
+                  style: _inter(TextStyle(
+                    fontSize: 24,
+                    height: _kTitleHeight / 24,
+                    fontWeight: FontWeight.w300,
+                    color: const Color(0xFFFFFFFF),
+                    shadows: [_cssDropShadow(0, 4, 4, const Color(0x26000000))],
+                  )),
+                ),
+              ),
+            ),
+          ),
+          if (tracks.isNotEmpty) ...[
+            const SizedBox(height: _kInfoSongsGap),
+            _buildSongs(t, tracks, wheelWidth),
+          ],
+          const SizedBox(height: _kInfoActionGap),
+          SizedBox(
+            height: _kActionHeight,
+            child: Align(alignment: Alignment.centerLeft, child: _buildAction(t)),
+          ),
+        ],
       ),
     );
   }

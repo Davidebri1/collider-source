@@ -2554,10 +2554,12 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
               ))),
 
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
-            Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'premium', builder: (_) => GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                // David (Nov 7): centred at the Settings pane's width.
-                child: VPaneFrame(child: ClipRRect(borderRadius: BorderRadius.circular(VRadius.xl), child: PremiumThemeMarketView(
+            Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'premium', builder: (_) {
+                // David (Dec 10): on a phone the market owns the whole screen -
+                // no pane, no rounded edge, the ambient fills the viewport.
+                // Desktop keeps the centred Settings-pane column.
+                final phone = VPane.phone(context);
+                final market = PremiumThemeMarketView(
                 // v9.1.4 (playtest #2): rebuild once the catalog arrives, so a
                 // direct link shows real covers.
                 key: ValueKey('market-${WallpaperCatalog.premiumThemes.length}'),
@@ -2582,8 +2584,19 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 },
                 onClose: () => setState(() => _activeDrawer = null),
                 onFree: () => setState(() => _activeDrawer = 'themes'),
-              ))),
-              ))),
+                );
+                return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    child: phone
+                        ? market
+                        : VPaneFrame(
+                            child: ClipRRect(
+                                borderRadius: BorderRadius.circular(VRadius.xl),
+                                child: market,
+                            ),
+                          ),
+                    );
+              })),
 
           // No songs in the catalog: no Music drawer (v8.3, D46).
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
