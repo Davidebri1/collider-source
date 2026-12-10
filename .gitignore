@@ -1,2 +1,6 @@
-build/
+﻿build/
 .dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+# Local worktree checkouts are not part of the repository
+.worktrees/
