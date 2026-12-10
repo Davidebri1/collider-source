@@ -10,7 +10,22 @@ const arg = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 && argv[
 const OUT = resolve(arg('out', join(ROOT, 'artifacts', 'qa')));
 const LABEL = arg('label', 'ambient');
 const W = 405, H = 874;
-const URL_ = arg('url', 'https://collider-build-source-main.pages.dev/?drawer=premium');
+const TARGET = arg('url', '');
+const PORT = Number(arg('port', 9322));
+const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.otf': 'font/otf', '.ttf': 'font/ttf', '.woff': 'font/woff', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.webm': 'video/webm', '.m4s': 'video/mp4', '.jsonld': 'application/ld+json' };
+function serve(root, port) {
+  const server = createServer((req, res) => {
+    let path = decodeURIComponent((req.url || '/').split('?')[0]);
+    if (path.startsWith('/collider-app')) path = path.slice('/collider-app'.length) || '/';
+    if (path === '/') path = '/index.html';
+    const file = join(root, path);
+    if (!existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404); res.end('missing'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' });
+    res.end(readFileSync(file));
+  });
+  return new Promise((r) => server.listen(port, '127.0.0.1', () => r(server)));
+}
+const URL_ = TARGET || ('http://127.0.0.1:' + PORT + '/?drawer=premium');
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 function connect(u) { const ws = new WebSocket(u); let id = 0; const p = new Map();
@@ -21,6 +36,7 @@ async function findPage(dp) { for (let i = 0; i < 120; i++) { try { const l = aw
 const PROFILE = join(OUT, '.chrome-' + LABEL);
 rmSync(PROFILE, { recursive: true, force: true }); mkdirSync(PROFILE, { recursive: true });
 const { spawn } = await import('node:child_process');
+const server = TARGET ? null : await serve(WEB, PORT);
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=9355', '--user-data-dir=' + PROFILE, '--no-first-run', '--disable-dev-shm-usage', '--hide-scrollbars', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=' + W + ',' + H, 'about:blank'], { stdio: 'ignore' });
 const report = { url: URL_, steps: [] };
 try {
@@ -71,4 +87,4 @@ try {
   writeFileSync(join(OUT, LABEL + '.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2).slice(0, 4000));
   try { c.ws.close(); } catch {}
-} finally { try { chrome.kill(); } catch {} }
+} finally { try { chrome.kill(); } catch {} if (server) server.close(); }
