@@ -1,10 +1,11 @@
 # QA - Premium Theme Market, phone layout
 
 **Date:** 2026-12-10
-**Branch:** `fix/premium-market-phone-layout` (base `origin/main` @ `969c975`)
+**Branch:** `fix/premium-market-phone-layout` (base `origin/main` @ `969c975`, commit `4dd50e1`)
 **Worktree:** `C:\Users\D\Documents\collider-source-Mimo\.worktrees\premium-market-phone`
-**Build:** `flutter build web --release --base-href /collider-app/` (no embedded keys; the
-Worker proxy default lives in `lib/core/api/media_gen.dart`)
+**Build:** `flutter build web --release --base-href /` (no embedded keys; the Worker proxy
+default lives in `lib/core/api/media_gen.dart`. Pages serves at the root, so the base
+href is `/`; the GitHub Pages release build uses `/collider-app/`.)
 **Device:** 405 x 874 CSS px, devicePixelRatio 2, Chrome headless via
 `Emulation.setDeviceMetricsOverride` (the real phone viewport - `--window-size`
 cannot make one)
@@ -14,9 +15,9 @@ cannot make one)
 
 | # | Criterion | Result | Evidence |
 |---|---|---|---|
-| 1 | The market title sits at the bottom left | **PASS** | Title glyphs start at CSS x = 21 (the 20 px margin); before: x = 62, centred in the pane. Counter `03 / 14` sits directly above the name, as in the reference screen. |
+| 1 | The market title sits at the bottom left | **PASS** | Title glyphs start at CSS x = 21 (the 20 px margin); before: x = 62, centred in the pane. The counter `03 / 14` sits directly above the name, as in the reference screen. |
 | 2 | The market fills the screen, no fixed box, no hard edges (phone width) | **PASS** | The market's width went 332 px -> 405 px (the whole viewport). The ambient video box (200 % of the market) went 664 px -> 810 px. The 32 px rounded clip is gone. |
-| 3 | Pushed to a branch and a preview URL delivered | **PASS** | Branch `fix/premium-market-phone-layout` on `origin`; preview URL below. |
+| 3 | Pushed to a branch and a preview URL delivered | **PASS** | Branch `fix/premium-market-phone-layout` on `origin`; preview URL below, captured from the deployed build. |
 
 ## Fix 1 - the name sat in the middle of the screen
 
@@ -54,9 +55,21 @@ The host keeps the Settings-pane column above 700 px, so the market stays a
 
 ![desktop](shots/mavis-premium-market-after-desktop-1280.png)
 
-## Preview
+## Preview (deployed build, same screenshots)
 
-- Branch preview: PREVIEW_URL
-- Probe JSON: `shots/mavis-premium-market-probe-before-405.json`,
-  `shots/mavis-premium-market-probe-after-405.json`,
-  `shots/mavis-premium-market-probe-after-desktop-1280.json`
+- Branch preview: https://fix-premium-market-phone-lay.collider-build-source-main.pages.dev/?drawer=premium
+- Deployment URL: https://e75a9529.collider-build-source-main.pages.dev/
+- Branch on GitHub: https://github.com/Davidebri1/collider-source/tree/fix/premium-market-phone-layout
+
+![preview](shots/mavis-premium-market-preview-405.png)
+
+The deployed build was captured the same way as the local one
+(`--url <preview>`, 405 x 874): the ambient video box is 810 px wide and the
+identity block reads `03 / 14 / Drifting through the Pine Valley`.
+
+## Probe JSON
+
+`shots/mavis-premium-market-probe-before-405.json`,
+`shots/mavis-premium-market-probe-after-405.json`,
+`shots/mavis-premium-market-probe-preview-405.json`,
+`shots/mavis-premium-market-probe-after-desktop-1280.json`
