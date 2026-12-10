@@ -532,8 +532,10 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
             children: [
               // App root: background linear-gradient(to bottom, #000000 0%, #111111 100%)
               // Tap on the empty room closes the Market (tap outside). The
-              // room is a light scrim (15%), not a near-opaque fill: the
-              // ambient video behind it has to read as playing.
+              // room is opaque, like the export's app root: the market is a
+              // surface of its own, so the home screen behind it must not
+              // show through. The ambient video is a platform view and is
+              // composited ABOVE this root, so it still plays on top.
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _exploded ? () => setState(() => _exploded = false) : widget.onClose,
@@ -542,7 +544,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0x26000000), Color(0x26111111)], // scrim only: the ambient reads through
+                      colors: [Color(0xFF000000), Color(0xFF111111)], // the export's app root: opaque
                     ),
                   ),
                 ),
@@ -859,8 +861,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
             gradient: LinearGradient(
               begin: Alignment.center,
               end: Alignment.bottomCenter,
-              colors: [Color(0x00000000), Color(0x8F000000)],
-              stops: [0.62, 1.0],
+              colors: [Color(0x00000000), Color(0x66000000)],
+              stops: [0.66, 1.0],
             ),
           ),
         ),
@@ -1694,7 +1696,12 @@ class _CoverCard extends StatelessWidget {
               top: 0,
               width: size,
               height: h,
-              child: info!,
+              // Clipped to the cover's own rounded corners: the scrim under
+              // the type must not square the card off.
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(_kRadius),
+                child: info!,
+              ),
             ),
         ],
       ),

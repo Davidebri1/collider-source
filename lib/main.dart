@@ -1067,7 +1067,10 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
               onOpenMusicPlayer: () => _pushDrawer('music'),
               onOpenBrowser: () => _openBrowserForTab('user_default'),
               onOpenSettings: () => _pushDrawer('settings'),
-              onOpenAccount: () => _pushDrawer('account'),
+              // The Apps grid carries Docs and Gallery; Account is a
+              // drill-down inside Settings, not a tile here.
+              onOpenDocs: () => _requestSwitchSurface('docs'),
+              onOpenGallery: () => _requestSwitchSurface('gallery'),
             ),
           ),
         'history' => Positioned.fill(
@@ -1097,9 +1100,6 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
             : Positioned.fill(
                 child: MusicCollectionDrawer(
                   onClose: _popDrawer,
-                  onOpenMarket: () => _pushDrawer('premium'),
-                  onOpenAccount: () => _pushDrawer('account'),
-                  onOpenSettings: () => _pushDrawer('settings'),
                 ),
               ),
         'settings' => Positioned.fill(
@@ -1109,7 +1109,8 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
               autosave: _autosave,
               onIncognito: (v) => setState(() => _incognito = v),
               onAutosave: (v) => setState(() => _autosave = v),
-              onAccount: () => _pushDrawer('account'),
+              // Account is a drill-down inside this drawer; it owns the
+              // callback, the host does not.
             ),
           ),
         'account' => Positioned.fill(

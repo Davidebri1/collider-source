@@ -4,3 +4,5 @@
 .flutter-plugins-dependencies
 # Local worktree checkouts are not part of the repository
 .worktrees/
+# Local QA captures (the curated ones live in docs/shots/)
+artifacts/
