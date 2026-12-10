@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
-import 'core/vision/vision_kit.dart';
+import 'core/vision/vision_kit.dart' hide GlobalCupertinoLocalizations;
 import 'core/kit/collider_kit.dart';
 import 'core/api/collider_api.dart';
 import 'core/audio/music_player.dart';
@@ -50,6 +50,8 @@ import 'features/ticker/widgets/ticker_sheet.dart';
 import 'features/mediagen/figma_media_stage.dart';
 import 'core/figma/rail_specs.dart';
 import 'features/account/account_sheet.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:memex/l10n/app_localizations.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:memex/l10n/app_localizations.dart';
 
