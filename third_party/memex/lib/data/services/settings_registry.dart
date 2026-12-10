@@ -23,6 +23,7 @@ import 'package:memex/ui/memory/widgets/memory_screen.dart';
 import 'package:memex/ui/character/view_models/character_viewmodel.dart';
 import 'package:memex/ui/character/widgets/character_config_screen.dart';
 import 'package:memex/utils/user_storage.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Settings registry. Maintains a static list of all searchable settings items.
 /// Organized by feature module, extensible for new entries.
@@ -388,7 +389,7 @@ class SettingsRegistry {
             UserStorage.l10n.settings,
           ],
         ),
-        if (Platform.isAndroid && AppFlavor.isEarly)
+        if (MavisPlatform.isAndroid && AppFlavor.isEarly)
           SettingsItem(
             id: 'settings.early_updates',
             titleGetter: () => UserStorage.l10n.earlyUpdateSettingsTitle,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Receives Android ACTION_VIEW intents for .memex files.
 ///
@@ -23,7 +24,7 @@ class BackupImportIntentService {
   Stream<String>? _backupPathStream;
 
   Future<String?> consumeInitialBackupPath() async {
-    if (!Platform.isAndroid) return null;
+    if (!MavisPlatform.isAndroid) return null;
     final path = await _methodChannel.invokeMethod<String>(
       'getInitialBackupPath',
     );
@@ -35,7 +36,7 @@ class BackupImportIntentService {
   }
 
   Stream<String> get backupPathStream {
-    if (!Platform.isAndroid) return const Stream.empty();
+    if (!MavisPlatform.isAndroid) return const Stream.empty();
     return _backupPathStream ??= _eventChannel
         .receiveBroadcastStream()
         .where((event) => event is String && event.isNotEmpty)

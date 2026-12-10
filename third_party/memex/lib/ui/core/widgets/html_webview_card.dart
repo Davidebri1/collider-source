@@ -6,6 +6,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:logging/logging.dart';
 import 'package:memex/utils/logger.dart';
 import 'package:memex/utils/user_storage.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Global height cache to avoid recalculating heights for the same HTML content
 /// Key is the hash of the HTML content, value is the calculated height
@@ -729,10 +730,10 @@ class _HtmlWebViewCardState extends State<HtmlWebViewCard> {
         );
 
       // Set platform-specific user agent for consistent rendering
-      if (Platform.isIOS) {
+      if (MavisPlatform.isIOS) {
         _controller!.setUserAgent(
             'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1');
-      } else if (Platform.isAndroid) {
+      } else if (MavisPlatform.isAndroid) {
         _controller!.setUserAgent(
             'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36');
       }

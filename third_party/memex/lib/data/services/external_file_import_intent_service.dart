@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Receives Android ACTION_VIEW intents for files opened with Memex.
 ///
@@ -23,7 +24,7 @@ class ExternalFileImportIntentService {
   Stream<List<String>>? _filePathStream;
 
   Future<List<String>?> consumeInitialFilePaths() async {
-    if (!Platform.isAndroid) return null;
+    if (!MavisPlatform.isAndroid) return null;
     final paths = await _methodChannel.invokeListMethod<String>(
       'getInitialFilePaths',
     );
@@ -35,7 +36,7 @@ class ExternalFileImportIntentService {
   }
 
   Stream<List<String>> get filePathStream {
-    if (!Platform.isAndroid) return const Stream.empty();
+    if (!MavisPlatform.isAndroid) return const Stream.empty();
     return _filePathStream ??= _eventChannel.receiveBroadcastStream().map(
       (event) {
         if (event is List) {

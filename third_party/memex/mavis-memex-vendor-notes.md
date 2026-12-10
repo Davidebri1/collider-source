@@ -50,3 +50,34 @@ publication.
    environment instead:
    flutter build web --dart-define=GEMINI_OAUTH_CLIENT_SECRET=value
    memex's Gemini sign-in therefore needs that define at build time.
+5. **Web shim for the test-harness check.** Upstream reads
+   Platform.environment to detect the Flutter test harness. dart:io is not
+   available on the web, so that call throws at runtime and the profile
+   setup can never complete in a web build. The lookup is skipped on the
+   web. Device builds are unaffected.
+6. **Foundation import added to the web shim.** The web shim above uses
+   kIsWeb, which the material library does not export. foundation is
+   imported explicitly for it.
+7. **Web shim for the two dart:io platform reads upstream makes at
+   runtime.** Upstream reads Platform.operatingSystem in the Gemini CLI
+   user agent (lib/llm_client/gemini_oauth_project.dart) and in the backup
+   manifest (lib/data/services/backup_service.dart). On the web target
+   dart:io throws "Unsupported operation: Platform._operatingSystem",
+   which crashed memex's first-run profile setup inside the host app. Both
+   reads now fall back to 'web' on the web target. Device builds are
+   unaffected.
+8. **Web-safe platform helper (lib/utils/mavis_platform.dart).** dart:io's
+   Platform throws for *every* read on the web target, including
+   Platform.isIOS and Platform.isAndroid, and upstream calls those in 28
+   files. Every one of those reads now goes through MavisPlatform, which
+   answers the safe values on the web (not iOS, not Android, 'web', '/'),
+   so the device-only branches do nothing on the web instead of crashing
+   the host app. Device builds keep upstream's behaviour unchanged.
+9. **Honest message where the web target has no device storage.** memex keeps
+   its workspace in the device's file system, which the web target cannot
+   provide (path_provider has no web implementation there). The profile
+   setup now says so on the web instead of showing the raw plugin error:
+   "Memex keeps its workspace on the device. Open Collider on Android or iOS
+   to use Smart Gen." Upstream ships no web target at all - its repository
+   has android/ and ios/ only - so this is the device-only boundary stated
+   plainly, not a defect.

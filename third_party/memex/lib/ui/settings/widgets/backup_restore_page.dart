@@ -14,6 +14,7 @@ import 'package:memex/ui/settings/widgets/backup_restore_confirm_dialog.dart';
 import 'package:memex/utils/logger.dart';
 import 'package:memex/utils/toast_helper.dart';
 import 'package:memex/utils/user_storage.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 typedef AutoBackupCreator = Future<BackupSnapshot?> Function({
   String trigger,
@@ -49,7 +50,7 @@ class BackupRestorePage extends StatefulWidget {
     this.pickAndroidBackupDirectory,
   });
 
-  bool get isAndroid => isAndroidOverride ?? Platform.isAndroid;
+  bool get isAndroid => isAndroidOverride ?? MavisPlatform.isAndroid;
 
   @override
   State<BackupRestorePage> createState() => _BackupRestorePageState();

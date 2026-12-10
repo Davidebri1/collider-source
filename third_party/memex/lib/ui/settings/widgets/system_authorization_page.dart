@@ -4,6 +4,7 @@ import 'package:memex/utils/user_storage.dart';
 import 'package:memex/data/services/health_service.dart';
 import 'package:memex/ui/core/themes/app_colors.dart';
 import 'dart:io' show Platform;
+import 'package:memex/utils/mavis_platform.dart';
 
 class SystemAuthorizationPage extends StatefulWidget {
   const SystemAuthorizationPage({super.key});
@@ -47,14 +48,14 @@ class _SystemAuthorizationPageState extends State<SystemAuthorizationPage> {
     final photos = await Permission.photos.status;
     final camera = await Permission.camera.status;
     final mic = await Permission.microphone.status;
-    final calendar = Platform.isIOS
+    final calendar = MavisPlatform.isIOS
         ? await Permission.calendarWriteOnly.status
         : await Permission.calendarFullAccess.status;
-    final fitness = Platform.isIOS
+    final fitness = MavisPlatform.isIOS
         ? await Permission.sensors.status
         : await Permission.activityRecognition.status;
     final notification = await Permission.notification.status;
-    final reminders = Platform.isAndroid
+    final reminders = MavisPlatform.isAndroid
         ? await Permission.calendarFullAccess.status
         : await Permission.reminders.status;
 
@@ -98,7 +99,7 @@ class _SystemAuthorizationPageState extends State<SystemAuthorizationPage> {
     try {
       // 1. Request system-level fitness/motion permission
       final permission =
-          Platform.isIOS ? Permission.sensors : Permission.activityRecognition;
+          MavisPlatform.isIOS ? Permission.sensors : Permission.activityRecognition;
       final status = await permission.request();
 
       // 2. Request HealthKit / Health Connect data-type authorization.
@@ -283,7 +284,7 @@ class _SystemAuthorizationPageState extends State<SystemAuthorizationPage> {
                   subtitle: UserStorage.l10n.calendarPermissionReason,
                   status: _calendarStatus,
                   onTap: () => _requestPermission(
-                      Platform.isIOS
+                      MavisPlatform.isIOS
                           ? Permission.calendarWriteOnly
                           : Permission.calendarFullAccess,
                       _checkAllPermissions),
@@ -295,7 +296,7 @@ class _SystemAuthorizationPageState extends State<SystemAuthorizationPage> {
                   subtitle: UserStorage.l10n.remindersPermissionReason,
                   status: _remindersStatus,
                   onTap: () => _requestPermission(
-                      Platform.isAndroid
+                      MavisPlatform.isAndroid
                           ? Permission.calendarFullAccess
                           : Permission.reminders,
                       _checkAllPermissions),

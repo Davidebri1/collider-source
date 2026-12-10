@@ -10,6 +10,7 @@ import 'package:memex/utils/logger.dart';
 import 'package:memex/utils/user_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 enum ClipboardPreviewCandidateType { text, image }
 
@@ -140,7 +141,7 @@ class ClipboardPreviewService {
         );
         return XFile(
           path,
-          name: candidate.fileName ?? path.split(Platform.pathSeparator).last,
+          name: candidate.fileName ?? path.split(MavisPlatform.pathSeparator).last,
           mimeType: candidate.mimeType,
         );
       }
@@ -162,7 +163,7 @@ class ClipboardPreviewService {
       if (path == null || path.isEmpty) return null;
       return XFile(
         path,
-        name: candidate.fileName ?? path.split(Platform.pathSeparator).last,
+        name: candidate.fileName ?? path.split(MavisPlatform.pathSeparator).last,
         mimeType: candidate.mimeType,
       );
     } on MissingPluginException {
