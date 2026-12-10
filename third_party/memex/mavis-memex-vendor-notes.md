@@ -43,3 +43,10 @@ memex is **GPL-3.0**. Combining it with Collider means a combined release is
 GPL-3.0 as well. The licence arrangement must be settled before shipping a
 closed-source combined release; local evaluation and internal use are not
 publication.
+4. **Hardcoded OAuth client secret removed.** Upstream ships a literal
+   Google OAuth client secret in lib/data/services/gemini_auth_service.dart.
+   It is not carried in this vendored copy: GitHub refuses any push that
+   contains a credential-shaped literal. The value is read from the build
+   environment instead:
+   flutter build web --dart-define=GEMINI_OAUTH_CLIENT_SECRET=value
+   memex's Gemini sign-in therefore needs that define at build time.
