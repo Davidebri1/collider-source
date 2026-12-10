@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'core/vision/vision_kit.dart';
+import 'core/vision/vision_kit.dart' hide GlobalCupertinoLocalizations;
 import 'core/api/collider_api.dart';
 import 'core/audio/music_player.dart';
 import 'features/music/floating_music.dart';
@@ -57,6 +57,8 @@ import 'features/mediagen/gen_settings.dart';
 import 'features/mediagen/gen_options_sheet.dart';
 import 'features/mediagen/media_ticker.dart';
 import 'features/account/account_sheet.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:memex/l10n/app_localizations.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:memex/l10n/app_localizations.dart';
 
