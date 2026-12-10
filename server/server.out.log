@@ -1,0 +1,6 @@
+Collider server on http://localhost:28700
+  on your network   http://192.168.1.78:28700   <- open this on the phone
+  web root  C:\Users\D\Documents\Collider_source_v8.4\v9\source\build\web
+  upstream  https://vproxy-sepia.vercel.app
+  models    9/12 routable
+  keys      nvidiax1
