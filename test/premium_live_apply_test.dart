@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:collider_flutter/core/media/theme_catalog.dart';
-import 'package:collider_flutter/features/theme/theme_pack_store.dart';
-import 'package:collider_flutter/models/theme_def.dart';
+import 'package:mavis/core/media/theme_catalog.dart';
+import 'package:mavis/features/theme/theme_pack_store.dart';
+import 'package:mavis/models/theme_def.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

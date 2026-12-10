@@ -1,5 +1,5 @@
-import 'package:collider_flutter/features/smartgen/reminder_calendar.dart';
-import 'package:collider_flutter/features/smartgen/sg_model.dart';
+import 'package:mavis/features/smartgen/reminder_calendar.dart';
+import 'package:mavis/features/smartgen/sg_model.dart';
 import 'package:enough_icalendar/enough_icalendar.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,8 +1,8 @@
 
-import 'package:collider_flutter/features/smartgen/sg_free_drag.dart';
-import 'package:collider_flutter/features/smartgen/sg_model.dart';
-import 'package:collider_flutter/features/smartgen/sg_pane.dart';
-import 'package:collider_flutter/features/smartgen/sg_views.dart';
+import 'package:mavis/features/smartgen/sg_free_drag.dart';
+import 'package:mavis/features/smartgen/sg_model.dart';
+import 'package:mavis/features/smartgen/sg_pane.dart';
+import 'package:mavis/features/smartgen/sg_views.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

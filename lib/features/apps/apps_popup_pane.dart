@@ -15,10 +15,14 @@ class AppsPopupPane extends StatelessWidget {
   final VoidCallback onOpenMusicPlayer;
   final VoidCallback onOpenBrowser;
   final VoidCallback onOpenSettings;
+  final VoidCallback onOpenDocs;
+  final VoidCallback onOpenGallery;
 
   const AppsPopupPane({
     super.key,
     required this.onClose,
+    required this.onOpenDocs,
+    required this.onOpenGallery,
     required this.onOpenSmartGen,
     required this.onOpenDiscoverMarket,
     required this.onOpenThemeGallery,
@@ -41,7 +45,9 @@ class AppsPopupPane extends StatelessWidget {
       _App('Files', Icons.folder_rounded, const [Color(0xFF93C5FD), Color(0xFF2563EB)], onOpenFiles),
       // No songs in the catalog: no Music app (v8.3, D46).
       if (MusicPlayer.library.isNotEmpty) _App('Music', Icons.music_note_rounded, const [Color(0xFFFF7A90), Color(0xFFF2213B)], onOpenMusicPlayer),
+      _App('Docs', Icons.description_rounded, const [Color(0xFFA5B4FC), Color(0xFF4F46E5)], onOpenDocs),
       _App('Browser', Icons.explore_outlined, const [Color(0xFF7DD3FC), Color(0xFF0369A1)], onOpenBrowser),
+      _App('Gallery', Icons.palette_outlined, const [Color(0xFFF9A8D4), Color(0xFFDB2777)], onOpenGallery),
       _App('Settings', Icons.settings_rounded, const [Color(0xFFE5E7EB), Color(0xFF8E8E93)], onOpenSettings, glyph: const Color(0xFF3A3A3C)),
     ];
 

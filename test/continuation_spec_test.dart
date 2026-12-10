@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
-import 'package:collider_flutter/core/api/media_gen.dart';
-import 'package:collider_flutter/features/prompt/attached_text.dart';
-import 'package:collider_flutter/features/smartgen/reminder_sync.dart';
-import 'package:collider_flutter/features/smartgen/sg_model.dart';
+import 'package:mavis/core/api/media_gen.dart';
+import 'package:mavis/features/prompt/attached_text.dart';
+import 'package:mavis/features/smartgen/reminder_sync.dart';
+import 'package:mavis/features/smartgen/sg_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

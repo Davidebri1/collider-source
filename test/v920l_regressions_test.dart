@@ -1,5 +1,5 @@
-import 'package:collider_flutter/core/api/media_gen.dart';
-import 'package:collider_flutter/core/media/theme_catalog.dart';
+import 'package:mavis/core/api/media_gen.dart';
+import 'package:mavis/core/media/theme_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

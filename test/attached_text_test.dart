@@ -1,4 +1,4 @@
-import 'package:collider_flutter/features/prompt/attached_text.dart';
+import 'package:mavis/features/prompt/attached_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

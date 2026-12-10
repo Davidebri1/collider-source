@@ -1,6 +1,6 @@
 // Browser + ticker regressions (fix/browser-ticker, Nov 6, 2026).
-import 'package:collider_flutter/core/api/media_gen.dart';
-import 'package:collider_flutter/features/browser/page_markup.dart';
+import 'package:mavis/core/api/media_gen.dart';
+import 'package:mavis/features/browser/page_markup.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

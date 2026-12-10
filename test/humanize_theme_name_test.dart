@@ -1,4 +1,4 @@
-import 'package:collider_flutter/models/theme_def.dart';
+import 'package:mavis/models/theme_def.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

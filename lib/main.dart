@@ -62,6 +62,14 @@ import 'features/mediagen/gen_settings.dart';
 import 'features/mediagen/gen_options_sheet.dart';
 import 'features/mediagen/media_ticker.dart';
 import 'features/account/account_sheet.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lgw;
+import 'core/theme/mavis_theme.dart';
+import 'features/docs/docs_app.dart';
+import 'features/gallery/gallery_screen.dart';
+import 'features/memex/memex_hub.dart';
+import 'features/memex/memex_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -86,7 +94,24 @@ Future<void> main() async {
       statusBarIconBrightness: Brightness.light,
     ),
   );
-  runApp(const ColliderApp());
+  // Liquid glass: shader pre-warm and the app-wide glass theme. Failure here
+  // must never stop the app, so it is caught and logged.
+  try {
+    await lgw.LiquidGlassWidgets.initialize();
+  } on Object catch (error, stack) {
+    debugPrint('Liquid glass setup skipped: $error\n$stack');
+  }
+  runApp(
+    lgw.LiquidGlassWidgets.wrap(
+      brightnessResolver: Theme.maybeBrightnessOf,
+      adaptiveQuality: true,
+      theme: lgw.GlassThemeData(
+        dark: lgw.GlassThemeVariant(settings: lgw.GlassThemeSettings(blur: 14)),
+        light: lgw.GlassThemeVariant(settings: lgw.GlassThemeSettings(blur: 10)),
+      ),
+      child: const MavisApp(),
+    ),
+  );
 }
 
 /// Mouse-draggable everywhere, and no scrollbars.
@@ -168,13 +193,13 @@ class _TickerWindowLayout extends MultiChildLayoutDelegate {
   bool shouldRelayout(covariant _TickerWindowLayout oldDelegate) => oldDelegate.listSlots != listSlots;
 }
 
-class ColliderApp extends StatelessWidget {
-  const ColliderApp({super.key});
+class MavisApp extends StatelessWidget {
+  const MavisApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Collider',
+      title: 'Mavis',
       debugShowCheckedModeBanner: false,
       // Mouse drag must work everywhere, not just on the one PageView that
       // opted in. Flutter's default MaterialScrollBehavior.dragDevices is
@@ -184,30 +209,33 @@ class ColliderApp extends StatelessWidget {
       scrollBehavior: const _MouseDraggableScrollBehavior(),
       // v9.1.6d: Google Sans Flex is the app-wide family (and the fallback), so
       // the engine never fetches Roboto for an unstyled Text.
-      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: 'GoogleSansFlex', fontFamilyFallback: const ['GoogleSansFlex']).copyWith(
-        scaffoldBackgroundColor: const Color(0xFF07080B),
-        // v9.1.4 (playtest #15): every default text style is Google Sans Flex.
-        textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'GoogleSansFlex'),
-        primaryTextTheme: ThemeData.dark().primaryTextTheme.apply(fontFamily: 'GoogleSansFlex'),
-      ),
+      // One ThemeData for the whole app (MavisTheme.dark), with the Mavis
+      // tokens riding on it as a ThemeExtension. No screen builds its own.
+      theme: MavisTheme.dark(),
+      // Quill (Docs) ships its own strings for the editor toolbar.
+      localizationsDelegates: <LocalizationsDelegate<dynamic>>[FlutterQuillLocalizations.delegate],
       // Remote theme posters resolve through the same bundle as local assets.
-      builder: (context, child) => DefaultAssetBundle(
-        bundle: ThemeMediaAssetBundle.instance,
-        child: child ?? const SizedBox.shrink(),
+      // Cupertino gets the same tokens, so the two halves of the system agree.
+      builder: (context, child) => CupertinoTheme(
+        data: MavisTheme.cupertino(),
+        child: DefaultAssetBundle(
+          bundle: ThemeMediaAssetBundle.instance,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
-      home: const ColliderHomeScreen(),
+      home: const MavisHomeScreen(),
     );
   }
 }
 
-class ColliderHomeScreen extends StatefulWidget {
-  const ColliderHomeScreen({super.key});
+class MavisHomeScreen extends StatefulWidget {
+  const MavisHomeScreen({super.key});
 
   @override
-  State<ColliderHomeScreen> createState() => _ColliderHomeScreenState();
+  State<MavisHomeScreen> createState() => _MavisHomeScreenState();
 }
 
-class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
+class _MavisHomeScreenState extends State<MavisHomeScreen> {
   // Wallpaper state: Uninterrupted, star of the product
   WallpaperTheme _currentTheme = WallpaperCatalog.defaultTheme;
   WallpaperTheme _savedThemeBeforePreview = WallpaperCatalog.defaultTheme;
@@ -325,7 +353,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   late List<BrowserTab> _browserTabs;
 
   // Contextual work surface state
-  String _smartGenView = 'cards';
+  // Smart Gen opens on the hub (Memex); boards / canvas / genie stay reachable.
+  String _smartGenView = 'hub';
   String _smartGenBoardType = 'kanban';
   String _marketCategory = 'prompts';
   String _themeSection = 'gallery';
@@ -460,7 +489,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     // Screenshot tour and phone shortcuts. Applied here, not after the roster
     // call: GitHub Pages and a missing API return before that call finishes,
     // which used to leave ?app= on the home screen.
-    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps'};
+    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps', 'docs', 'gallery'};
     final appLink = Uri.base.queryParameters['app'] ?? _hashQuery('app');
     if (appLink != null && openable.contains(appLink)) {
       _activeDrawer = appLink;
@@ -572,7 +601,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       _activeCategory = ModelCategory.values.firstWhere((c) => c.name == catQ, orElse: () => _activeCategory);
     }
     if (qp['ask'] != null && qp['ask']!.trim().isNotEmpty) unawaited(_onSendPrompt(qp['ask']!));
-    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps'};
+    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps', 'docs', 'gallery'};
     final app = qp['app'] ?? _hashQuery('app');
     if (app != null && openable.contains(app)) {
       setState(() => _activeDrawer = app);
@@ -1957,6 +1986,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         };
 
   Future<void> _onSendPrompt(String prompt, [List<String> files = const []]) async {
+    // The Smart Gen hub's agent reads every message for something worth keeping.
+    MemexStore.instance.observe(prompt, source: 'chat');
     if (_activeCategory.isMedia) return _onSendMedia(prompt);
     final models = _selectedModelIds.where((id) {
       final d = ModelRoster.byId(id);
@@ -2355,7 +2386,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // away the background's capability) and dims (cinematic focus) what
           // is behind it. Nothing sits flat over the main view.
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
-            Positioned.fill(child: MaterializeSwitch(show: _browserOpen || const {'files', 'smartgen', 'history', 'music', 'apps', 'consensus', 'market'}.contains(_activeDrawer), builder: (_) => GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() { _browserOpen = false; _closeAllPanes(); }), child: const SizedBox.expand()))),
+            Positioned.fill(child: MaterializeSwitch(show: _browserOpen || const {'files', 'smartgen', 'history', 'music', 'apps', 'consensus', 'market', 'docs', 'gallery'}.contains(_activeDrawer), builder: (_) => GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() { _browserOpen = false; _closeAllPanes(); }), child: const SizedBox.expand()))),
 
           // Depth of field for the summoned composer: the world falls out of
           // focus behind the writing surface. Previously summoning only
@@ -2466,7 +2497,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
             Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'apps', builder: (_) => AppsPopupPane(
                 onClose: () => setState(() => _activeDrawer = null),
-                onOpenSmartGen: () => _requestSwitchSurface('smartgen'),
+                onOpenSmartGen: () => setState(() { _smartGenView = 'hub'; _requestSwitchSurface('smartgen'); }),
+                onOpenDocs: () => _requestSwitchSurface('docs'),
+                onOpenGallery: () => _requestSwitchSurface('gallery'),
                 onOpenDiscoverMarket: () => _requestSwitchSurface('market'),
                 onOpenThemeGallery: () => _requestSwitchSurface('themes'),
                 onOpenPremiumMarketplace: () => _requestSwitchSurface('premium'),
@@ -2475,6 +2508,30 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 onOpenBrowser: () => _openBrowserForTab('user_default'),
                 onOpenSettings: () => setState(() { _activeDrawer = null; _settingsOpen = true; }),
               ))),
+
+          // ================= WINDOWED APPS =================
+          // Docs and the Gallery are windows over the wallpaper, like every
+          // other app here. Nothing is full screen.
+          Positioned.fill(
+            child: MaterializeSwitch(
+              show: _activeDrawer == 'docs',
+              builder: (_) => DocsAppWindow(
+                onClose: () => _requestSwitchSurface(null),
+                onSendToHub: (text) {
+                  if (text.isEmpty) return;
+                  MemexStore.instance.add(text, source: 'docs');
+                  _notice('Kept in the hub');
+                },
+              ),
+            ),
+          ),
+
+          Positioned.fill(
+            child: MaterializeSwitch(
+              show: _activeDrawer == 'gallery',
+              builder: (_) => GalleryWindow(onClose: () => _requestSwitchSurface(null)),
+            ),
+          ),
 
           // ================= PLANE 3: LOCAL MODEL HISTORY PANE =================
           // Centered popup pane, searches body & title, relative timestamps
@@ -2603,7 +2660,22 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // route (projects / boards / board / card / Board menu). Width matches
           // SettingsDrawer exactly; MediaQuery is overridden inside the pane so
           // list/column widths cannot spill to host size.
-          if (_activeDrawer == 'smartgen')
+          // Smart Gen hub: a window in the room, wider than the Settings pane
+          // because it is a work surface, never full screen.
+          if (_activeDrawer == 'smartgen' && _smartGenView == 'hub')
+            Positioned.fill(
+              child: MaterializeSwitch(
+                show: true,
+                builder: (_) => MemexHubWindow(
+                  onClose: () => _requestSwitchSurface(null),
+                  onOpenBoards: () => setState(() => _smartGenView = 'planka'),
+                  onOpenDocs: () => _requestSwitchSurface('docs'),
+                  onOpenGallery: () => _requestSwitchSurface('gallery'),
+                ),
+              ),
+            ),
+
+          if (_activeDrawer == 'smartgen' && _smartGenView != 'hub')
             Positioned.fill(
               child: Builder(
                 builder: (context) {

@@ -1,5 +1,5 @@
-import 'package:collider_flutter/features/smartgen/sg_model.dart';
-import 'package:collider_flutter/features/smartgen/sg_physical.dart';
+import 'package:mavis/features/smartgen/sg_model.dart';
+import 'package:mavis/features/smartgen/sg_physical.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

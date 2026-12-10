@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:collider_flutter/features/smartgen/screens/smartgen_screen.dart';
-import 'package:collider_flutter/features/smartgen/sg_model.dart';
-import 'package:collider_flutter/features/smartgen/sg_views.dart';
+import 'package:mavis/features/smartgen/screens/smartgen_screen.dart';
+import 'package:mavis/features/smartgen/sg_model.dart';
+import 'package:mavis/features/smartgen/sg_views.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';

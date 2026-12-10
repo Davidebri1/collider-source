@@ -10,9 +10,9 @@
 //  2. Truncation must be visible. `.split('\n').first` silently dropped
 //     everything after the first newline. A row that ellipsis-es a long
 //     summary is shortened; a row that drops the tail is missing content.
-import 'package:collider_flutter/features/ticker/widgets/model_pill.dart';
-import 'package:collider_flutter/models/model_def.dart';
-import 'package:collider_flutter/models/ticker_item.dart';
+import 'package:mavis/features/ticker/widgets/model_pill.dart';
+import 'package:mavis/models/model_def.dart';
+import 'package:mavis/models/ticker_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
