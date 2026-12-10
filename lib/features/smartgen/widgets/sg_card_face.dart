@@ -86,63 +86,86 @@ class SGCardFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tint = tintFor(card.templateId);
+    // R1 + Figma 23 ("coloring"): the card's accent washes the whole
+    // surface as a soft optical gradient — strongest at the top edge,
+    // fading to clear — never a left stripe. Kept subtle so the frosted
+    // glass skin and text legibility survive.
     return GlassPanel.card(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(SGGlass.rCard),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                tint.withValues(alpha: 0.22),
+                tint.withValues(alpha: 0.10),
+                tint.withValues(alpha: 0.03),
+              ],
+              stops: const [0.0, 0.5, 1.0],
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(iconFor(template?.iconName), size: 15, color: tint),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child:
+                        Icon(iconFor(template?.iconName), size: 15, color: tint),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(child: title),
+                  if (card.urgent)
+                    Container(
+                      width: 8,
+                      height: 8,
+                      margin: const EdgeInsets.only(right: 7),
+                      decoration: const BoxDecoration(
+                        color: SGGlass.sysRed,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  if (onMenuAt != null)
+                    GestureDetector(
+                      onTapDown: (d) => onMenuAt!(d.globalPosition),
+                      behavior: HitTestBehavior.opaque,
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.more_horiz_rounded,
+                            size: 16, color: SGGlass.ink3),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 9),
-              Expanded(child: title),
-              if (card.urgent)
-                Container(
-                  width: 8,
-                  height: 8,
-                  margin: const EdgeInsets.only(right: 7),
-                  decoration: const BoxDecoration(
-                    color: SGGlass.sysRed,
-                    shape: BoxShape.circle,
-                  ),
+              if (snippet.isNotEmpty) ...[
+                const SizedBox(height: 7),
+                Text(
+                  snippet,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFonts.instrumentSans(
+                      fontSize: 12.5, color: SGGlass.ink2, height: 1.35),
                 ),
-              if (onMenuAt != null)
-                GestureDetector(
-                  onTapDown: (d) => onMenuAt!(d.globalPosition),
-                  behavior: HitTestBehavior.opaque,
-                  child: const Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Icon(Icons.more_horiz_rounded,
-                        size: 16, color: SGGlass.ink3),
-                  ),
-                ),
+              ],
+              if (card.dueAt != null) ...[
+                const SizedBox(height: 8),
+                SGDueChip(dueAt: card.dueAt!),
+              ],
             ],
           ),
-          if (snippet.isNotEmpty) ...[
-            const SizedBox(height: 7),
-            Text(
-              snippet,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: AppFonts.instrumentSans(
-                  fontSize: 12.5, color: SGGlass.ink2, height: 1.35),
-            ),
-          ],
-          if (card.dueAt != null) ...[
-            const SizedBox(height: 8),
-            SGDueChip(dueAt: card.dueAt!),
-          ],
-        ],
+        ),
       ),
     );
   }

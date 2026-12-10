@@ -3,7 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:collider_flutter/core/theme/app_fonts.dart';
 import 'package:provider/provider.dart';
 
 import 'core/theme/edge_fade.dart';
@@ -77,7 +77,7 @@ class ColliderApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: const Color(0xFF07080B),
-        textTheme: GoogleFonts.instrumentSansTextTheme(ThemeData.dark().textTheme),
+        textTheme: AppFonts.instrumentSansTextTheme(ThemeData.dark().textTheme),
       ),
       // Remote theme posters resolve through the same bundle as local assets.
       builder: (context, child) => DefaultAssetBundle(
