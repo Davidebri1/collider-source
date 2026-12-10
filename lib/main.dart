@@ -34,7 +34,7 @@ import 'features/drawers/music_collection_drawer.dart';
 import 'features/drawers/settings_drawer.dart';
 import 'features/drawers/model_ladder_drawer.dart';
 import 'features/consensus/consensus_webview.dart';
-import 'features/smartgen/screens/smartgen_screen.dart';
+import 'features/smartgen/memex_pane.dart';
 import 'features/market/screens/market_screen.dart';
 import 'features/files/screens/files_screen.dart';
 import 'features/mediagen/figma_media_stage.dart';
@@ -57,6 +57,8 @@ import 'features/mediagen/gen_settings.dart';
 import 'features/mediagen/gen_options_sheet.dart';
 import 'features/mediagen/media_ticker.dart';
 import 'features/account/account_sheet.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:memex/l10n/app_localizations.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -161,6 +163,13 @@ class ColliderApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
       title: 'Collider',
       debugShowCheckedModeBanner: false,
       // Mouse drag must work everywhere, not just on the one PageView that
@@ -2191,7 +2200,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
           if (_activeDrawer == 'smartgen')
             Positioned.fill(
-              child: SmartGenScreen(
+              child: SmartGenMemexPane(
                 onClose: () => _requestSwitchSurface(null),
               ),
             ),

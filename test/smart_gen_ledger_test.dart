@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:collider_flutter/features/smartgen/screens/smartgen_screen.dart';
+import 'package:collider_flutter/features/smartgen/memex_pane.dart';
 import 'package:collider_flutter/features/smartgen/sg_model.dart';
 import 'package:collider_flutter/features/smartgen/sg_views.dart';
 import 'package:flutter/material.dart';
@@ -162,7 +162,7 @@ void main() {
     addTearDown(SgStore.instance.debugReset);
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
-      home: const Scaffold(body: SmartGenScreen(onClose: _noop)),
+      home: const Scaffold(body: SmartGenMemexPane(onClose: _noop)),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
@@ -227,7 +227,7 @@ void main() {
     addTearDown(SgStore.instance.debugReset);
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(brightness: Brightness.dark, useMaterial3: true),
-      home: const Scaffold(body: SmartGenScreen(onClose: _noop)),
+      home: const Scaffold(body: SmartGenMemexPane(onClose: _noop)),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
