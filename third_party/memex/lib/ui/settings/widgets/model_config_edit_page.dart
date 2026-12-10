@@ -13,6 +13,7 @@ import 'package:memex/ui/core/widgets/searchable_dropdown.dart';
 import 'package:memex/config/app_config.dart';
 import 'package:memex/ui/core/themes/app_colors.dart';
 import 'package:memex/ui/settings/widgets/bottom_primary_action_bar.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 class ModelConfigEditPage extends StatefulWidget {
   final LLMConfig? config;
@@ -250,7 +251,7 @@ class _ModelConfigEditPageState extends State<ModelConfigEditPage>
   }
 
   Future<bool> _confirmAndroidOAuthHint() async {
-    if (!Platform.isAndroid) return true;
+    if (!MavisPlatform.isAndroid) return true;
     final l10n = UserStorage.l10n;
     final result = await showDialog<bool>(
       context: context,

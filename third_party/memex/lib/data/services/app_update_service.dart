@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memex/config/app_flavor.dart';
 import 'package:memex/utils/logger.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 class AppUpdateSettings {
   final bool autoCheckEnabled;
@@ -222,7 +223,7 @@ class AppUpdateEnvironment {
     };
 
     return AppUpdateEnvironment(
-      isAndroid: Platform.isAndroid,
+      isAndroid: MavisPlatform.isAndroid,
       isEarlyChannel: AppFlavor.isEarly,
       flavorName: flavorName,
     );

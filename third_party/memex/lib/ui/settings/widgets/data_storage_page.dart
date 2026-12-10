@@ -9,6 +9,7 @@ import 'package:memex/ui/core/widgets/agent_logo_loading.dart';
 import 'package:memex/utils/toast_helper.dart';
 import 'package:memex/main.dart' show rootShellKey;
 import 'package:memex/ui/core/themes/app_colors.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Page to choose data storage.
 /// Android: app storage or custom folder.
@@ -52,7 +53,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
       return;
     }
     var location = await UserStorage.getWorkspaceStorageLocation(userId);
-    if (Platform.isIOS && location == StorageLocation.custom) {
+    if (MavisPlatform.isIOS && location == StorageLocation.custom) {
       location = StorageLocation.app;
     }
     final customPath = await UserStorage.getCustomDataRootPath(userId);
@@ -85,7 +86,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
   Future<void> _pickFolder() async {
     final uid = _userId;
     if (uid == null) return;
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       if (mounted) {
         ToastHelper.showInfo(
             context, UserStorage.l10n.customFolderAccessDenied);
@@ -218,7 +219,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
     }
   }
 
-  String get _dataStorageDescription => Platform.isIOS
+  String get _dataStorageDescription => MavisPlatform.isIOS
       ? UserStorage.l10n.dataStorageDescriptionIOS
       : UserStorage.l10n.dataStorageDescriptionAndroid;
 
@@ -270,7 +271,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
       enabled: _icloudAvailable,
     );
 
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       // iOS priority: iCloud -> app storage
       add(iCloudCard);
       add(appCard);
@@ -358,7 +359,7 @@ class _DataStoragePageState extends State<DataStoragePage> {
                             color: AppColors.primary,
                           ),
                         ),
-                        if (!Platform.isIOS &&
+                        if (!MavisPlatform.isIOS &&
                             _customPath != null &&
                             _customPath!.isNotEmpty)
                           Padding(

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:logging/logging.dart';
 import 'package:memex/utils/logger.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Abstract interface for fetching health data
 abstract class HealthDataFetcher {
@@ -63,7 +64,7 @@ class HealthKitFetcher implements HealthDataFetcher {
           HealthDataType.SLEEP_LIGHT,
           HealthDataType.SLEEP_REM,
         ];
-        if (Platform.isIOS) {
+        if (MavisPlatform.isIOS) {
           types.add(HealthDataType.SLEEP_IN_BED);
         }
       }
@@ -439,7 +440,7 @@ class PedometerFetcher implements HealthDataFetcher {
   static const String _iosBackgroundTaskName = 'workmanager.background.task';
 
   String get _backgroundTaskName =>
-      Platform.isIOS ? _iosBackgroundTaskName : _androidBackgroundTaskName;
+      MavisPlatform.isIOS ? _iosBackgroundTaskName : _androidBackgroundTaskName;
   final Logger _logger = getLogger('PedometerFetcher');
 
   @override
@@ -455,7 +456,7 @@ class PedometerFetcher implements HealthDataFetcher {
     // Only check permission status — do NOT request.
     // Permissions are now requested via System Authorization page.
     Permission permission;
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       permission = Permission.sensors; // Motion & Fitness on iOS
     } else {
       permission =

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -22,6 +23,7 @@ import 'package:memex/domain/models/task_exceptions.dart';
 import 'package:memex/llm_client/codex_responses_client.dart';
 import 'package:memex/llm_client/gemini_oauth_client.dart';
 import 'package:memex/data/services/avatar_media_service.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Storage location for a user's workspace.
 /// Like Obsidian: app storage (default), custom device folder, or iCloud (iOS).
@@ -165,9 +167,17 @@ class UserStorage {
   /// One SharedPreferences load per process on device. Tests skip the cache
   /// so [SharedPreferences.setMockInitialValues] keeps working, unless
   /// [cachePrefsInTests] is set.
+  /// Whether the app is running under the Flutter test harness.
+  ///
+  /// [MavisPlatform.environment] is not available on the web, so the lookup is
+  /// skipped there.
+  static bool get _runningUnderFlutterTest {
+    if (kIsWeb) return false;
+    return MavisPlatform.environment.containsKey('FLUTTER_TEST');
+  }
+
   static Future<SharedPreferences> sharedPrefs() {
-    final useCache =
-        cachePrefsInTests || !Platform.environment.containsKey('FLUTTER_TEST');
+    final useCache = cachePrefsInTests || !_runningUnderFlutterTest;
     if (!useCache) {
       return prefsLoader();
     }
@@ -1121,7 +1131,7 @@ class UserStorage {
         return dir.path;
 
       case StorageLocation.custom:
-        if (Platform.isIOS) {
+        if (MavisPlatform.isIOS) {
           _logger.warning(
               'Custom device folder is not supported on iOS, falling back to app dir');
           final appDir = await getApplicationDocumentsDirectory();
@@ -1140,7 +1150,7 @@ class UserStorage {
         return appDir.path;
 
       case StorageLocation.icloud:
-        if (!Platform.isIOS) {
+        if (!MavisPlatform.isIOS) {
           _logger.warning(
               'iCloud is only supported on iOS, falling back to app dir');
           final dir = await getApplicationDocumentsDirectory();
@@ -1197,7 +1207,7 @@ class UserStorage {
   /// Set workspace storage to custom directory for [userId]. [absolutePath] must be an existing directory path.
   static Future<void> setWorkspaceStorageToCustom(
       String userId, String absolutePath) async {
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       throw UnsupportedError(
           'Custom device folder is not supported on iOS. Use app storage or iCloud.');
     }
@@ -1209,7 +1219,7 @@ class UserStorage {
 
   /// Set workspace storage to iCloud for [userId] (iOS only). No-op on other platforms.
   static Future<void> setWorkspaceStorageToICloud(String userId) async {
-    if (!Platform.isIOS) return;
+    if (!MavisPlatform.isIOS) return;
     final prefs = await sharedPrefs();
     await prefs.setInt(
         _keyStorageLocationPrefix + userId, StorageLocation.icloud.index);
@@ -1326,7 +1336,7 @@ class UserStorage {
 
   /// Whether iCloud storage is available (iOS with iCloud capability).
   static Future<bool> isICloudAvailable() async {
-    if (!Platform.isIOS) return false;
+    if (!MavisPlatform.isIOS) return false;
     try {
       final path = await _getICloudContainerPath();
       return path != null && path.isNotEmpty;
@@ -1337,7 +1347,7 @@ class UserStorage {
 
   /// Resolve the user-visible iCloud Documents folder, if available.
   static Future<String?> resolveICloudDocumentsPath() async {
-    if (!Platform.isIOS) return null;
+    if (!MavisPlatform.isIOS) return null;
     final path = await _getICloudContainerPath();
     if (path == null || path.isEmpty) return null;
     final documentsPath = '$path/Documents';

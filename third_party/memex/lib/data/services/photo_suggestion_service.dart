@@ -15,6 +15,7 @@ import 'package:memex/utils/user_storage.dart';
 import 'package:memex/data/repositories/memex_router.dart';
 import 'package:crypto/crypto.dart';
 import 'dart:convert';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Cancellation for expensive recent-photo analysis and its native requests.
 class PhotoSuggestionCancellationToken {
@@ -74,11 +75,11 @@ class PhotoSuggestionService {
   }) async {
     try {
       _logger.fine(
-          'Fetching recent photos, platform: ${Platform.isAndroid ? "Android" : "iOS"}');
+          'Fetching recent photos, platform: ${MavisPlatform.isAndroid ? "Android" : "iOS"}');
 
       // Check album permission (Android and iOS)
       PermissionStatus permissionStatus;
-      if (Platform.isAndroid) {
+      if (MavisPlatform.isAndroid) {
         // Android 13+ use photos, older use storage
         final photosStatus = await Permission.photos.status;
         if (photosStatus.isGranted) {
@@ -98,7 +99,7 @@ class PhotoSuggestionService {
         _logger.info('Photo permission not granted, requesting...');
         // If not granted, try request
         PermissionStatus result;
-        if (Platform.isAndroid) {
+        if (MavisPlatform.isAndroid) {
           final photosResult = await Permission.photos.request();
           result = photosResult.isGranted
               ? photosResult
@@ -112,7 +113,7 @@ class PhotoSuggestionService {
         }
       }
 
-      if (Platform.isAndroid) {
+      if (MavisPlatform.isAndroid) {
         // Android 10+ need ACCESS_MEDIA_LOCATION for GPS in photos
         try {
           final mediaLocationStatus =
@@ -256,7 +257,7 @@ class PhotoSuggestionService {
       // original download while the user is opening the picker. Explicit user
       // selections do not pass a cancellation token and retain the old
       // download-on-demand behavior.
-      if (cancellationToken != null && (Platform.isIOS || Platform.isMacOS)) {
+      if (cancellationToken != null && (MavisPlatform.isIOS || MavisPlatform.isMacOS)) {
         final locallyAvailable = await asset.isLocallyAvailable(isOrigin: true);
         if (cancellationToken.isCancelled || !locallyAvailable) return null;
       }
