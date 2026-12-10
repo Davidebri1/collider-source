@@ -7,6 +7,7 @@ import 'package:memex/db/app_database.dart';
 import 'package:memex/utils/date_util.dart';
 import 'package:memex/utils/user_storage.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 class SystemActionCard extends StatefulWidget {
   final SystemAction action;
@@ -59,7 +60,7 @@ class _SystemActionCardState extends State<SystemActionCard> {
     }
 
     if (isCalendar) {
-      final calendarPermission = Platform.isIOS
+      final calendarPermission = MavisPlatform.isIOS
           ? Permission.calendarWriteOnly
           : Permission.calendarFullAccess;
       if (!await _checkAndRequestPermission(
@@ -70,7 +71,7 @@ class _SystemActionCardState extends State<SystemActionCard> {
         return;
       }
     } else {
-      final reminderPermission = Platform.isAndroid
+      final reminderPermission = MavisPlatform.isAndroid
           ? Permission.calendarFullAccess
           : Permission.reminders;
       if (!await _checkAndRequestPermission(

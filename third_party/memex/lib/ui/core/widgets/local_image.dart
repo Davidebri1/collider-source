@@ -10,6 +10,7 @@ import 'package:shimmer/shimmer.dart';
 import 'package:memex/data/services/file_system_service.dart';
 import 'package:memex/data/services/image_preview_cache_service.dart';
 import 'package:memex/utils/logger.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 final Logger _logger = getLogger('LocalImage');
 
@@ -205,7 +206,7 @@ class LocalImage extends StatelessWidget {
       // again here, otherwise any literal '%' in the segment will trigger an
       // "Illegal percent encoding" error.
       final userId = pathSegments[1];
-      final filename = pathSegments.sublist(2).join(Platform.pathSeparator);
+      final filename = pathSegments.sublist(2).join(MavisPlatform.pathSeparator);
 
       // Get FileSystemService instance
       try {

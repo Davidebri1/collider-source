@@ -75,6 +75,7 @@ import 'package:memex/data/services/clipboard_preview_service.dart';
 import 'package:memex/ui/main_screen/widgets/clipboard_preview_card.dart';
 import 'package:memex/utils/result.dart';
 import 'package:memex/app_startup.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
@@ -103,7 +104,7 @@ void main() async {
 
   // Cancel legacy pedometer background tasks on iOS without wiping newer
   // background registrations such as agent queue processing.
-  if (Platform.isIOS) {
+  if (MavisPlatform.isIOS) {
     await Workmanager().cancelByUniqueName('workmanager.background.task');
     await Workmanager().cancelByUniqueName('dailyStepSnapshotTask');
   }
@@ -938,7 +939,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
       // Skip health data collection if fitness permission is not granted
       // (permissions are now requested via System Authorization page)
-      final fitnessStatus = Platform.isIOS
+      final fitnessStatus = MavisPlatform.isIOS
           ? await Permission.sensors.status
           : await Permission.activityRecognition.status;
       _logger.info('Fitness permission status: $fitnessStatus');

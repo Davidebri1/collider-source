@@ -11,6 +11,7 @@ import 'package:memex/utils/audio_converter.dart';
 import 'package:memex/utils/user_storage.dart';
 import 'package:memex/data/services/transcription_isolate.dart';
 import 'package:archive/archive.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Service for on-device speech-to-text using sherpa-onnx + SenseVoice.
 ///
@@ -47,9 +48,9 @@ class WhisperService {
 
   /// Pick the best available execution provider for the current platform.
   static String get _provider {
-    if (Platform.isIOS) return 'coreml';
+    if (MavisPlatform.isIOS) return 'coreml';
     // NNAPI requires Android 8.1+ (API 27), older devices fallback to cpu
-    if (Platform.isAndroid) return 'nnapi';
+    if (MavisPlatform.isAndroid) return 'nnapi';
     return 'cpu';
   }
 

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path/path.dart' as path;
 import 'package:memex/data/services/file_system_service.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Audio source helper: local server URL and local file path
 /// - If URL starts with http://127.0.0.1, parse as local path and use DeviceFileSource
@@ -29,7 +30,7 @@ class LocalAudioSource {
       final filename = pathSegments
           .sublist(2)
           .map(Uri.decodeComponent)
-          .join(Platform.pathSeparator);
+          .join(MavisPlatform.pathSeparator);
 
       // Get FileSystemService instance
       try {

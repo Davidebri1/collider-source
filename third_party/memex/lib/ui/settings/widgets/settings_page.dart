@@ -20,6 +20,7 @@ import 'package:memex/data/services/comment_settings_service.dart'
     show CommentSettings;
 import 'package:memex/data/repositories/memex_router.dart';
 import 'package:memex/main.dart' show rootShellKey;
+import 'package:memex/utils/mavis_platform.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -251,7 +252,7 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: _updateAnalyzeVocalTone,
           ),
           const SizedBox(height: 16),
-          if (Platform.isAndroid && AppFlavor.isEarly) ...[
+          if (MavisPlatform.isAndroid && AppFlavor.isEarly) ...[
             EarlyUpdateSettingsCard(),
             const SizedBox(height: 16),
           ],
@@ -405,7 +406,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
           // Data Storage (iOS only — Android has no storage options to choose)
-          if (Platform.isIOS) ...[
+          if (MavisPlatform.isIOS) ...[
             const SizedBox(height: 16),
             Material(
               color: Colors.transparent,
