@@ -1,8 +1,6 @@
-import 'dart:math' as math;
-import '../../../core/theme/edge_fade.dart';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../core/files/file_blobs.dart';
@@ -10,7 +8,6 @@ import '../../../core/audio/music_player.dart';
 import '../../../core/files/file_store.dart';
 import '../../../core/media/theme_catalog.dart';
 import '../../../core/vision/vision_kit.dart';
-import '../../../core/vision/selection.dart';
 import '../../../core/figma/figma_stage.dart';
 import '../../music/song_row_parts.dart';
 import '../../theme/theme_living_media.dart';
@@ -26,15 +23,15 @@ class FilesScreen extends StatefulWidget {
   final VoidCallback onClose;
   /// Rail selection (source filter / 'music' / 'search').
   final String category;
+  /// Rail 'Add Files' pushes: each increment opens the file picker once.
+  final ValueListenable<int>? uploadTick;
 
-  const FilesScreen({super.key, required this.onClose, this.category = 'all'});
+  const FilesScreen({super.key, required this.onClose, this.category = 'all', this.uploadTick});
 
   static const frame = Size(1336.4, 835.2);
   // The group's own width (rail at 0 .. main panel right 1336.4), no margin.
   static const cropWidth = 1336.4;
   static const center = Offset(668.2, 417.6);
-  /// v9.1.6: portrait composition width (Figma px) on phones.
-  static const double phoneWidth = 560;
 
   @override
   State<FilesScreen> createState() => _FilesScreenState();
@@ -45,46 +42,26 @@ class _FilesScreenState extends State<FilesScreen> {
   final FileStore _store = FileStore.instance;
   String _q = '';
   // Sidebar type filter.
-  String _type = Uri.base.queryParameters['ftype'] ?? 'All';
+  String _type = 'All';
   // Segmented ornament (Years / Months / Days / All Photos -> time added).
   int _span = 3;
-  bool _side = false;
   static const _spans = ['Year', 'Month', 'Today', 'All Files'];
 
   @override
   void initState() {
     super.initState();
     _store.init();
+    // The rail's Add Files: runs the same picker the surface's own add control
+    // uses. Bumped once per rail press.
+    widget.uploadTick?.addListener(_pickFile);
   }
 
   @override
   void dispose() {
+    widget.uploadTick?.removeListener(_pickFile);
     _searchCtrl.dispose();
     super.dispose();
   }
-
-  final Selection<String> _sel = Selection<String>();
-  void _tapFile(StoredFile f) => _sel.active ? _sel.toggle(f.id) : _open(f);
-  Widget _check(StoredFile f) => _sel.has(f.id)
-      ? Positioned(right: 8, top: 8, child: Container(width: 40, height: 40, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A84FF)), child: const Icon(Icons.check_rounded, color: Colors.white, size: 22)))
-      : const SizedBox.shrink();
-
-  Widget _selBar(List<StoredFile> files) => SelectionBar(
-        count: _sel.count,
-        onSelectAll: () => _sel.all(files.map((f) => f.id)),
-        onDone: _sel.clear,
-        actions: [
-          SelectionAction(Icons.edit_rounded, 'Rename', () async {
-            final t = await askName(context, title: 'Rename ${_sel.count} files');
-            if (t != null) await _store.renameMany(_sel.ids.toList(), t);
-            _sel.clear();
-          }),
-          SelectionAction(Icons.delete_outline_rounded, 'Delete', () async {
-            await _store.removeMany(_sel.ids);
-            _sel.clear();
-          }, destructive: true),
-        ],
-      );
 
   Future<void> _pickFile() async {
     try {
@@ -119,7 +96,7 @@ class _FilesScreenState extends State<FilesScreen> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: Listenable.merge([_store, ThemeCatalog.instance, MusicPlayer.instance, _sel]),
+      animation: Listenable.merge([_store, ThemeCatalog.instance, MusicPlayer.instance]),
       builder: (context, _) {
         final cat = widget.category;
         final q = _q.toLowerCase();
@@ -134,58 +111,54 @@ class _FilesScreenState extends State<FilesScreen> {
                     (q.isEmpty || f.name.toLowerCase().contains(q)))
                 .toList();
         final title = cat == 'music' ? 'Music' : (_typeLabel[_type] ?? _type);
-        return Stack(children: [
-          Positioned.fill(child: LayoutBuilder(builder: (context, c) {
-            // v9.1.6: on a phone the same Figma parts (main panel 3004, sidebar
-            // 4253, ornament 3231, built at Figma px) are composed in a
-            // portrait frame 560 px wide and scaled as one unit to the phone
-            // width (~0.7x, readable), instead of shrinking the whole 1336 px
-            // landscape window to 0.29x. The sidebar slides in from its button.
-            if (c.maxWidth >= 768) {
-              return FigmaStage(
-                frame: FilesScreen.frame,
-                cropWidth: FilesScreen.cropWidth,
-                center: FilesScreen.center,
-                children: [
-                  Positioned(left: 95.4, top: 0, width: 295, height: 740, child: _sidebar(all)),
-                  Positioned(left: 390.4, top: 0, width: 946, height: 740, child: _main(title, files, cat)),
-                  Positioned(left: 518.8, top: 721, width: 394.1, height: 60.2, child: _segments()),
-                ],
-              );
-            }
-            const pw = FilesScreen.phoneWidth;
-            final s = c.maxWidth / pw;
-            final ph = c.maxHeight / s;
-            final top = (MediaQuery.paddingOf(context).top + 60) / s;
-            // Clear the home composer and nav bar (playtest: filter bar overlapped the composer).
-            final panelH = ph - top - 200 / s;
-            return FigmaStage(
-              frame: Size(pw, ph),
-              cropWidth: pw,
-              center: Offset(pw / 2, ph / 2),
-              children: [
-                Positioned(left: 14, top: top, width: pw - 28, height: panelH, child: _main(title, files, cat, phone: true)),
-                Positioned(left: (pw - 394.1) / 2, top: top + panelH - 30, width: 394.1, height: 60.2, child: _segments()),
-                Positioned.fill(child: IgnorePointer(ignoring: !_side, child: AnimatedOpacity(
-                  duration: VMotion.base, opacity: _side ? 1 : 0,
-                  child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => _side = false), child: const ColoredBox(color: Color(0x33000000))),
-                ))),
-                AnimatedPositioned(
-                  duration: VMotion.base, curve: Curves.easeOutCubic,
-                  left: _side ? 14 : -320, top: top, width: 295, height: math.min(740.0, panelH),
-                  child: NotificationListener<Notification>(child: _sidebar(all, onPicked: () => setState(() => _side = false))),
+        return FigmaStage(
+          frame: FilesScreen.frame,
+          cropWidth: FilesScreen.cropWidth,
+          center: FilesScreen.center,
+          children: [
+            // Sidebar 4253_frame at (95.4, 0), 295 x 740.
+            Positioned(left: 95.4, top: 0, width: 295, height: 740, child: _sidebar(all)),
+            // Main panel 3004_frame at (390.4, 0), 946 x 740.
+            Positioned(left: 390.4, top: 0, width: 946, height: 740, child: _main(title, files, cat)),
+            // Segmented ornament 3231_frame at (518.8, 721), 394.1 x 60.2.
+            Positioned(left: 518.8, top: 721, width: 394.1, height: 60.2, child: _segments()),
+            // Window controls 2686_frame at (625.4, 821.2): dot (close) + bar.
+            Positioned(
+              left: 625.4,
+              top: 815,
+              width: 181,
+              height: 26,
+              child: Row(children: [
+                Semantics(
+                  button: true,
+                  label: 'Close',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onClose,
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      child: Container(width: 14, height: 14, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x99FFFFFF))),
+                    ),
+                  ),
                 ),
-              ],
-            );
-          })),
-          if (_sel.active) Positioned(left: 0, right: 0, bottom: 40, child: Center(child: _selBar(files))),
-          Positioned(top: MediaQuery.paddingOf(context).top + 8, right: 8, child: VCloseButton(onTap: widget.onClose)),
-        ]);
+                const SizedBox(width: 26),
+                GestureDetector(
+                  onVerticalDragEnd: (d) {
+                    if ((d.primaryVelocity ?? 0) > 200) widget.onClose();
+                  },
+                  child: Container(width: 143, height: 12, decoration: BoxDecoration(color: const Color(0x99FFFFFF), borderRadius: BorderRadius.circular(6))),
+                ),
+              ]),
+            ),
+          ],
+        );
       },
     );
   }
 
-  Widget _sidebar(List<StoredFile> all, {VoidCallback? onPicked}) {
+  Widget _sidebar(List<StoredFile> all) {
     Widget menuRow(String type, IconData icon, double top) {
       final on = _type == type;
       return Positioned(
@@ -197,7 +170,7 @@ class _FilesScreenState extends State<FilesScreen> {
           label: _typeLabel[type],
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () { setState(() => _type = type); onPicked?.call(); },
+            onTap: () => setState(() => _type = type),
             child: Row(children: [
               Container(
                 width: 42.24,
@@ -226,7 +199,7 @@ class _FilesScreenState extends State<FilesScreen> {
           label: _typeLabel[type],
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () { setState(() => _type = type); onPicked?.call(); },
+            onTap: () => setState(() => _type = type),
             child: Row(children: [
               FText(_typeLabel[type]!, size: 23.17, weight: FontWeight.w600, color: on ? Colors.white : const Color(0xE6FAF9F5)),
               const Spacer(),
@@ -241,14 +214,14 @@ class _FilesScreenState extends State<FilesScreen> {
     // "All Albums" highlight + album rows -> the newest files.
     final recent = all.take(3).toList();
     return Container(
-      decoration: BoxDecoration(
-        borderRadius: onPicked != null ? const BorderRadius.all(Radius.circular(52.8)) : const BorderRadius.only(topLeft: Radius.circular(52.8), bottomLeft: Radius.circular(52.8)),
-        boxShadow: VElev.e6,
+      decoration: const BoxDecoration(
+        borderRadius: BorderRadius.only(topLeft: Radius.circular(52.8), bottomLeft: Radius.circular(52.8)),
+        boxShadow: [BoxShadow(color: Color(0x2E000000), offset: Offset(0, 0.85), blurRadius: 20.5)],
       ),
       child: FGlass(
-        radius: onPicked != null ? const BorderRadius.all(Radius.circular(52.8)) : const BorderRadius.only(topLeft: Radius.circular(52.8), bottomLeft: Radius.circular(52.8)),
-        blur: 6,
-        gradient: const LinearGradient(begin: Alignment(-0.9, -1), end: Alignment(0.9, 1), colors: [Color(0x66393939), Color(0x66616161)]),
+        radius: const BorderRadius.only(topLeft: Radius.circular(52.8), bottomLeft: Radius.circular(52.8)),
+        blur: 24.5,
+        gradient: const LinearGradient(begin: Alignment(-0.9, -1), end: Alignment(0.9, 1), colors: [Color(0x99393939), Color(0x99616161)]),
         child: Stack(children: [
           const Positioned(left: 25, top: 23, child: FText('Files', size: 29.8, weight: FontWeight.w700, color: Color(0xFFFAF9F5))),
           menuRow('All', Icons.schedule_rounded, 0),
@@ -257,12 +230,12 @@ class _FilesScreenState extends State<FilesScreen> {
           menuRow('Document', Icons.description_outlined, 171.72),
           section('Writing', 0),
           section('Data', 55),
-          Positioned(
+          const Positioned(
             left: 21,
             top: 442,
             width: 273,
             height: 28,
-            child: Row(children: const [
+            child: Row(children: [
               FText('Recent', size: 23.17, weight: FontWeight.w600, color: Color(0xE6FAF9F5)),
               Spacer(),
               Icon(Icons.keyboard_arrow_down_rounded, size: 28, color: Color(0xE6FAF9F5)),
@@ -318,32 +291,20 @@ class _FilesScreenState extends State<FilesScreen> {
     );
   }
 
-  Widget _main(String title, List<StoredFile> files, String cat, {bool phone = false}) {
-    final mw = phone ? FilesScreen.phoneWidth - 28 : 946.0;
-    final tl = phone ? 96.0 : 40.0;
-    final lib = cat == 'music' ? MusicPlayer.library : const <MusicTrack>[];
+  Widget _main(String title, List<StoredFile> files, String cat) {
+    final lib = cat == 'music' || (cat == 'all' && _type == 'All') ? MusicPlayer.library : const <MusicTrack>[];
     final p = MusicPlayer.instance;
     final cur = p.current;
     return FGlass(
-      radius: phone ? const BorderRadius.all(Radius.circular(52.8)) : const BorderRadius.only(topRight: Radius.circular(52.8), bottomRight: Radius.circular(52.8)),
-      blur: 6, // ticker stays visible, blurred, behind Files
-      gradient: const LinearGradient(begin: Alignment(-0.9, -1), end: Alignment(0.9, 1), colors: [Color(0x66262626), Color(0x66404040)]),
-      // overlay-ok: panel chrome; the thumbnails sit in the grid below, nothing over them
+      radius: const BorderRadius.only(topRight: Radius.circular(52.8), bottomRight: Radius.circular(52.8)),
+      blur: 24.5,
+      gradient: const LinearGradient(begin: Alignment(-0.9, -1), end: Alignment(0.9, 1), colors: [Color(0x8C262626), Color(0x8C404040)]),
       child: Stack(children: [
-        if (phone)
-          Positioned(
-            left: 28, top: 17, width: 52, height: 44,
-            child: Semantics(button: true, label: 'Show sidebar', child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _side = true),
-              child: Container(decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x4DFFFFFF)), child: const Icon(Icons.view_sidebar_outlined, size: 26, color: Colors.white)),
-            )),
-          ),
         // Title 3120_text at (40, 22), 146 x 34 (search field when searching).
         Positioned(
-          left: tl,
+          left: 40,
           top: 22,
-          width: mw - tl - 140,
+          width: 760,
           height: 34,
           child: cat == 'search'
               ? TextField(
@@ -359,10 +320,10 @@ class _FilesScreenState extends State<FilesScreen> {
         // Adding files is the real storage path (D22/D32); Figma has no add
         // control, so it sits on the title row's end (v8.4 note in D22).
         Positioned(
-          left: mw - 128,
-          top: 19,
-          width: 100,
-          height: 40,
+          left: 862,
+          top: 17,
+          width: 44,
+          height: 44,
           child: Semantics(
             button: true,
             label: 'Add files',
@@ -370,33 +331,23 @@ class _FilesScreenState extends State<FilesScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: _pickFile,
               child: Container(
-                // Playtest: a clear, labelled standard action, not a bare +.
-                alignment: Alignment.center,
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(999), color: const Color(0x4DFFFFFF)),
-                child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.upload_rounded, size: 20, color: Colors.white), SizedBox(width: 6), Text('Upload', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600))]),
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x4DFFFFFF)),
+                child: const Icon(Icons.add_rounded, size: 28, color: Colors.white),
               ),
             ),
           ),
         ),
         // Grid 3011/3047/3083: rows at y 75 + 230 i, tiles 170 x 217, 174 apart.
         Positioned(
-          left: phone ? 24 : 40,
+          left: 40,
           top: 75,
-          width: mw - (phone ? 48 : 80),
+          width: 866,
           bottom: 0,
-          child: EdgeFade(fadeHeight: 24, child: CustomScrollView(
+          child: CustomScrollView(
             physics: const BouncingScrollPhysics(),
             slivers: [
-              // v8.6: Images / Videos use the Photos browser (Figma 8:1352,
-              // 2004:340): 3 columns of rounded landscape tiles, label top-left.
-              if (_type == 'Image' || _type == 'Video')
-                SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: phone ? 2 : 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 214 / 126),
-                  delegate: SliverChildBuilderDelegate((_, i) => _photoTile(files[i]), childCount: files.length),
-                )
-              else
               SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: phone ? 3 : 5, mainAxisSpacing: 13, crossAxisSpacing: 4, childAspectRatio: 170 / 217),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 5, mainAxisSpacing: 13, crossAxisSpacing: 4, childAspectRatio: 170 / 217),
                 delegate: SliverChildBuilderDelegate((_, i) => _tile(files[i]), childCount: files.length),
               ),
               if (lib.isNotEmpty)
@@ -419,7 +370,7 @@ class _FilesScreenState extends State<FilesScreen> {
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 60)),
             ],
-          )),
+          ),
         ),
       ]),
     );
@@ -428,7 +379,7 @@ class _FilesScreenState extends State<FilesScreen> {
   Widget _segments() => Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(765),
-          boxShadow: VElev.e12,
+          boxShadow: const [BoxShadow(color: Color(0x2E000000), offset: Offset(0, 1.53), blurRadius: 36.7)],
         ),
         child: FGlass(
           radius: BorderRadius.circular(765),
@@ -463,23 +414,6 @@ class _FilesScreenState extends State<FilesScreen> {
         ),
       );
 
-  Widget _photoTile(StoredFile f) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _tapFile(f),
-        onLongPress: () => _sel.toggle(f.id),
-        onSecondaryTap: () => _confirmRemove(f),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(fit: StackFit.expand, children: [
-            ColoredBox(color: const Color(0x33FFFFFF), child: _Thumb(id: f.id, fallback: f.type == 'Video' ? Icons.play_circle_outline_rounded : Icons.image_outlined)),
-            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment(0, -0.2), colors: [Color(0x66000000), Color(0x00000000)]))),
-            Positioned(left: 12, top: 10, right: 12, child: Text(f.name, maxLines: 2, softWrap: true, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700))),
-            if (f.type == 'Video') const Positioned(right: 10, bottom: 8, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22)),
-            _check(f),
-          ]),
-        ),
-      );
-
   Widget _tile(StoredFile f) {
     final meta = [FileStore.sizeLabel(f.sizeBytes), FileStore.ago(f.addedAt)].where((s) => s.isNotEmpty).join(' · ');
     return Semantics(
@@ -487,8 +421,8 @@ class _FilesScreenState extends State<FilesScreen> {
       label: f.name,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _tapFile(f),
-        onLongPress: () => _sel.toggle(f.id),
+        onTap: () => _open(f),
+        onLongPress: () => _confirmRemove(f),
         onSecondaryTap: () => _confirmRemove(f),
         child: Padding(
           padding: const EdgeInsets.all(9),
@@ -504,7 +438,6 @@ class _FilesScreenState extends State<FilesScreen> {
                     : Icon(_icon(f.type), size: 52, color: const Color(0xCCFFFFFF)),
               ),
             ),
-            if (_sel.has(f.id)) const Padding(padding: EdgeInsets.only(top: 4), child: Icon(Icons.check_circle_rounded, color: Color(0xFF0A84FF), size: 34)),
             const SizedBox(height: 3),
             FText(f.name, size: 22, weight: FontWeight.w500),
             FText(meta, size: 16, opacity: 0.6, weight: FontWeight.w500),
@@ -624,13 +557,13 @@ class _FileViewer extends StatelessWidget {
       var text = utf8.decode(bytes, allowMalformed: true);
       final cut = text.length > _maxChars;
       if (cut) text = text.substring(0, _maxChars);
-      content = EdgeFade(fadeHeight: 24, child: SingleChildScrollView(
+      content = SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(VSpace.md, VSpace.xs, VSpace.md, VSpace.md),
         child: SelectableText(
           cut ? '$text\n…' : text,
           style: VType.callout(weight: FontWeight.w400).copyWith(fontFamily: 'monospace', fontSize: 13, height: 1.45),
         ),
-      ));
+      );
     }
     return SafeArea(
       child: Center(
