@@ -187,16 +187,10 @@ const double _kLabelsBlockHeight =
     8 + 28 + 8 + _kSongsBlockHeight + 16 + _kActionHeight + 8;
 
 // Phone layout (David, Dec 10): the market fills the screen and the theme's
-// identity sits at the bottom left, like the free gallery's title block (the
-// "04 / 05" counter, the name, the songs, the price). The cover flow takes the
-// space above it. Desktop keeps the export's centred label form.
-const double _kInfoLeft = 20;
-const double _kInfoGap = 10;
-const double _kCounterHeight = 15;
-const double _kTitleHeight = 30;
-const double _kInfoTopGap = 6;
-const double _kInfoSongsGap = 12;
-const double _kInfoActionGap = 14;
+// identity sits in the selected cover card's own bottom left corner, over the
+// live video (the "04 / 05" counter, the name, the song, the price). The
+// cover flow takes the whole content area. Desktop keeps the export's
+// centred label form.
 /// The cover flow never shrinks below this on a phone.
 const double _kPhoneStageMin = 280;
 
@@ -212,6 +206,10 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
 
   // CoverFlow.tsx state
   int _currentIndex = 0;
+
+  /// Bumped whenever the card's identity block changes, so the cached card
+  /// subtree (and the block inside it) is rebuilt.
+  int _infoVersion = 0;
 
   final ThemePackStore _store = ThemePackStore.instance;
 
@@ -359,6 +357,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
 
   void _onCatalogChanged() {
     if (!mounted) return;
+    // The price / ownership inside the card's identity block can change.
+    _infoVersion++;
     _fetchThemes(_searchQuery, keepId: _selected?.id);
   }
 
@@ -441,6 +441,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
     setState(() {
       _currentIndex = index;
       _selected = _themes[index];
+      _infoVersion++;
     });
     if (changed) widget.onPreviewTheme(_themes[index]);
   }
@@ -482,22 +483,13 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       final searchWidth = math.min(w - _kSearchPad * 2, _kSearchMaxWidth);
 
       // The market's own width decides - it is a phone-width column today
-      // (the Settings pane). Narrow: the identity block is anchored at the
-      // bottom left and the cover flow takes the space above it (David, Dec
-      // 10). A wide host keeps the export's centred label form.
+      // (the Settings pane). Narrow: the theme's identity block is anchored in
+      // the selected cover card's own bottom left corner, over the live video
+      // (David, Dec 10), so the cover flow takes the whole content area. A
+      // wide host keeps the export's centred label form.
       final phone = isMobile;
-      final infoFull = phone ? _phoneInfoHeight(selected, withSongs: true) : 0.0;
-      final infoShort = phone ? _phoneInfoHeight(selected, withSongs: false) : 0.0;
-      // A short screen drops the songs first: the counter, the name and the
-      // price always stay visible.
-      final infoHeight = (mainHeight - infoFull - _kInfoGap < _kPhoneStageMin)
-          ? infoShort
-          : infoFull;
-      final withSongs = infoHeight == infoFull;
       final stageHeight = phone
-          ? math.max(
-              _kPhoneStageMin,
-              math.min(_kStageHeight, mainHeight - infoHeight - _kInfoGap))
+          ? math.max(_kPhoneStageMin, math.min(_kStageHeight, mainHeight))
           : _kStageHeight;
       final stageTop = phone
           ? mainTop
@@ -540,7 +532,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
             children: [
               // App root: background linear-gradient(to bottom, #000000 0%, #111111 100%)
               // Tap on the empty room closes the Market (tap outside). The
-              // room is near-opaque so the ticker reads through it, blurred.
+              // room is a light scrim (15%), not a near-opaque fill: the
+              // ambient video behind it has to read as playing.
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _exploded ? () => setState(() => _exploded = false) : widget.onClose,
@@ -549,7 +542,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0x59000000), Color(0x59111111)], // ticker shows through, blurred
+                      colors: [Color(0x26000000), Color(0x26111111)], // scrim only: the ambient reads through
                     ),
                   ),
                 ),
@@ -597,23 +590,11 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
               // No search results: an empty stage, no copy (v8.3, D45).
               if (_themes.isNotEmpty && selected != null) ...[
                 // Narrow host (the phone pane): the theme's identity block
-                // sits at the bottom left of the screen (counter, name, songs,
-                // price) - the free gallery's title block, moved here.
-                if (phone)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: barReserve,
-                    child: Opacity(opacity: _exploded ? 0 : 1, child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: _kInfoLeft),
-                        child:
-                            _buildInfo(selected, contentWidth, withSongs: withSongs),
-                      ),
-                    )),
-                  )
-                else
+                // lives inside the selected cover card, in the thumbnail's own
+                // bottom left corner (counter, name, song, price) - the free
+                // gallery's title block, moved onto the video.
+                // A wide host keeps the export's centred label form.
+                if (!phone)
                   // Label form (z 250) sits under the CoverFlow wrapper (z 300)
                   Positioned(
                     left: 0,
@@ -645,6 +626,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                         currentIndex: _currentIndex,
                         isMobile: isMobile,
                         viewportWidth: w,
+                        currentInfo: phone ? _buildCardInfo : null,
+                        infoVersion: _infoVersion,
                         ownedIds: {
                           for (final t in _themes)
                             if (_owned(t)) t.id,
@@ -855,92 +838,119 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
     );
   }
 
-  /// Height of the phone identity block: counter, name, songs, price.
-  double _phoneInfoHeight(WallpaperTheme? t, {required bool withSongs}) {
-    if (t == null) return 0;
-    var h = _kCounterHeight + _kInfoTopGap + _kTitleHeight;
-    if (withSongs && MusicPlayer.themeTracks(t.id).isNotEmpty) {
-      h += _kInfoSongsGap + _kSongsBlockHeight;
-    }
-    return h + _kInfoActionGap + _kActionHeight;
-  }
-
-  /// Phone identity block, anchored at the bottom left of the screen: the
-  /// counter ("04 / 117"), the theme's name, its songs and the price. This is
-  /// the free gallery's title block, in the market.
-  Widget _buildInfo(WallpaperTheme t, double maxWidth, {required bool withSongs}) {
-    final tracks =
-        withSongs ? MusicPlayer.themeTracks(t.id) : const <MusicTrack>[];
-    final wheelWidth = math.min(maxWidth - _kInfoLeft * 2, 300.0);
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 04 / 117
-          SizedBox(
-            height: _kCounterHeight,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '${(_currentIndex + 1).toString().padLeft(2, '0')} / ${_themes.length.toString().padLeft(2, '0')}',
-                style: _inter(TextStyle(
-                  fontSize: 11,
-                  height: _kCounterHeight / 11,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 2,
-                  color: const Color(0xB3FFFFFF),
-                  shadows: [_cssDropShadow(0, 2, 3, const Color(0x26000000))],
-                )),
-              ),
+  /// The identity block of the selected cover card: the counter
+  /// ("04 / 117"), the theme's name, its song and the price, anchored in the
+  /// card's own bottom left corner, over the live video.
+  ///
+  /// Every size is a fraction of the card's width, so the block scales with
+  /// the thumbnail it sits in instead of being pinned to the screen: it is
+  /// the same block on every screen, at the size the card can carry.
+  Widget _buildCardInfo(WallpaperTheme t, double cardWidth) {
+    final u = cardWidth / _kCoverSizeMobile; // 1 unit = the reference card width
+    final tracks = MusicPlayer.themeTracks(t.id);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // A legibility scrim under the type only: the video under it can be
+        // any picture, and the text carries its own shadow. It is not a dim
+        // on the video: above the scrim the picture is untouched.
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.center,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x00000000), Color(0x8F000000)],
+              stops: [0.62, 1.0],
             ),
           ),
-          const SizedBox(height: _kInfoTopGap),
-          // The name is never truncated: it scales down instead.
-          SizedBox(
-            height: _kTitleHeight,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  _displayName(t),
-                  maxLines: 1,
-                  textAlign: TextAlign.left,
+        ),
+        Align(
+          alignment: Alignment.bottomLeft,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(10 * u, 0, 10 * u, 12 * u),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 04 / 117
+                Text(
+                  '${(_currentIndex + 1).toString().padLeft(2, '0')} / ${_themes.length.toString().padLeft(2, '0')}',
                   style: _inter(TextStyle(
-                    fontSize: 24,
-                    height: _kTitleHeight / 24,
-                    fontWeight: FontWeight.w300,
-                    color: const Color(0xFFFFFFFF),
-                    shadows: [_cssDropShadow(0, 4, 4, const Color(0x26000000))],
+                    fontSize: 8 * u,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 1.6 * u,
+                    color: const Color(0xCCFFFFFF),
+                    shadows: [_cssDropShadow(0, 2, 3, const Color(0x59000000))],
                   )),
                 ),
-              ),
+                SizedBox(height: 3 * u),
+                // The name is never truncated: it scales down instead.
+                SizedBox(
+                  height: 13 * u,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _displayName(t),
+                        maxLines: 1,
+                        textAlign: TextAlign.left,
+                        style: _inter(TextStyle(
+                          fontSize: 11 * u,
+                          height: 13 / 11,
+                          fontWeight: FontWeight.w300,
+                          color: const Color(0xFFFFFFFF),
+                          shadows: [_cssDropShadow(0, 3, 4, const Color(0x73000000))],
+                        )),
+                      ),
+                    ),
+                  ),
+                ),
+                if (tracks.isNotEmpty) ...[
+                  SizedBox(height: 3 * u),
+                  SizedBox(
+                    height: 10 * u,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          tracks.first.title,
+                          maxLines: 1,
+                          style: _inter(TextStyle(
+                            fontSize: 8 * u,
+                            height: 10 / 8,
+                            fontWeight: FontWeight.w400,
+                            color: const Color(0xB3FFFFFF),
+                            shadows: [_cssDropShadow(0, 2, 3, const Color(0x59000000))],
+                          )),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                SizedBox(height: 8 * u),
+                _buildAction(t, scale: u * 0.66),
+              ],
             ),
           ),
-          if (tracks.isNotEmpty) ...[
-            const SizedBox(height: _kInfoSongsGap),
-            _buildSongs(t, tracks, wheelWidth),
-          ],
-          const SizedBox(height: _kInfoActionGap),
-          SizedBox(
-            height: _kActionHeight,
-            child: Align(alignment: Alignment.centerLeft, child: _buildAction(t)),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  /// Buy / Apply theme capsule.
-  Widget _buildAction(WallpaperTheme t) {
+  /// Buy / Apply theme capsule. [scale] shrinks it for the in-card block,
+  /// where the capsule has to fit the width of the thumbnail.
+  Widget _buildAction(WallpaperTheme t, {double scale = 1.0}) {
     if (_owned(t)) {
       return _GlassCapsule(
         key: _capsuleKey,
         label: 'Set as wallpaper',
         onTap: () => widget.onApplyTheme(t),
+        scale: scale,
       );
     }
     final price = _store.priceLabelFor(t.id, catalogPrice: t.priceLabel);
@@ -948,6 +958,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       key: _capsuleKey,
       label: price,
       onTap: () => _confirmBuy(t, price),
+      scale: scale,
     );
   }
 
@@ -1192,6 +1203,19 @@ class _CoverFlow extends StatefulWidget {
   final ValueChanged<int> onSelect;
   final ValueChanged<int> onTapCover;
 
+  /// The identity block of the selected card (counter, name, price), built by
+  /// the market view and anchored inside that card's own bottom left corner,
+  /// over the live video. Null on the wide layout, which keeps the export's
+  /// centred label form.
+  ///
+  /// The builder gets the card's own width, so the block's type is sized
+  /// against the thumbnail it sits in, not against the screen.
+  final Widget Function(WallpaperTheme theme, double cardWidth)? currentInfo;
+
+  /// Bumped whenever the identity block's content changes, so the cached
+  /// card subtree is rebuilt with the new block.
+  final int infoVersion;
+
   const _CoverFlow({
     required this.themes,
     required this.currentIndex,
@@ -1200,6 +1224,8 @@ class _CoverFlow extends StatefulWidget {
     required this.ownedIds,
     required this.onSelect,
     required this.onTapCover,
+    this.currentInfo,
+    this.infoVersion = 0,
   });
 
   @override
@@ -1383,8 +1409,13 @@ class _CoverFlowState extends State<_CoverFlow> {
     // The centre cover and its two neighbours play their live wallpaper;
     // the rest show the poster until they come near the centre.
     final live = t.isLive && _rel(i).abs() <= 1;
+    // The identity block belongs to the selected card alone and is built
+    // against that card's own width, so it scales with the thumbnail.
+    final info = isCurrent && widget.currentInfo != null
+        ? widget.currentInfo!(t, size)
+        : null;
     return _cards.putIfAbsent(
-      '${t.id}|$isCurrent|$dimmed|$size|$live',
+      '${t.id}|$isCurrent|$dimmed|$size|$live|${widget.infoVersion}',
       () => RepaintBoundary(
         child: GestureDetector(
           onTap: () {
@@ -1396,6 +1427,7 @@ class _CoverFlowState extends State<_CoverFlow> {
             dimmed: dimmed,
             live: live,
             size: size,
+            info: info,
           ),
         ),
       ),
@@ -1489,12 +1521,18 @@ class _CoverCard extends StatelessWidget {
   final bool live;
   final double size;
 
+  /// The card's own identity block (counter, name, price), drawn over the
+  /// live video in the cover's bottom left corner. Null on every card but
+  /// the selected one.
+  final Widget? info;
+
   const _CoverCard({
     required this.theme,
     required this.isCurrent,
     required this.dimmed,
     required this.size,
     this.live = false,
+    this.info,
   });
 
   static const double _shadowPad = 100;
@@ -1647,6 +1685,17 @@ class _CoverCard extends StatelessWidget {
             ),
             // (top glow removed: elevation only, per shadows-fix-collider-app.md)
           ],
+          // The identity block (counter, name, price) sits in the cover's own
+          // bottom left corner, over the live video: the title belongs to the
+          // thumbnail the user is looking at, not to the screen around it.
+          if (info != null)
+            Positioned(
+              left: 0,
+              top: 0,
+              width: size,
+              height: h,
+              child: info!,
+            ),
         ],
       ),
     );
@@ -2017,18 +2066,28 @@ class _GlassCapsule extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final bool small;
-  const _GlassCapsule({super.key, required this.label, required this.onTap, this.small = false});
+
+  /// Scales the whole capsule (height, padding, type). 1 is the market's
+  /// screen size; the in-card block uses less, so the action fits the
+  /// thumbnail it sits in.
+  final double scale;
+  const _GlassCapsule(
+      {super.key,
+      required this.label,
+      required this.onTap,
+      this.small = false,
+      this.scale = 1.0});
 
   @override
   Widget build(BuildContext context) {
-    final h = small ? 28.0 : _kCapsuleHeight;
+    final h = (small ? 28.0 : _kCapsuleHeight) * scale;
     final r = BorderRadius.circular(h / 2);
     const material = VMaterial.elevated;
     Widget body = CustomPaint(
       foregroundPainter: SpecularRimPainter(borderRadius: h / 2, strokeWidth: 0.6),
       child: Container(
         height: h,
-        padding: EdgeInsets.symmetric(horizontal: small ? 12 : 20),
+        padding: EdgeInsets.symmetric(horizontal: (small ? 12 : 20) * scale),
         decoration: BoxDecoration(
           color: material.fill,
           borderRadius: r,
@@ -2042,7 +2101,7 @@ class _GlassCapsule extends StatelessWidget {
             maxLines: 1,
             style: _actionTextStyle(
                 const Color(0xFFFFFFFF), small ? FontWeight.w400 : FontWeight.w500)
-                .copyWith(fontSize: small ? 13 : 14),
+                .copyWith(fontSize: (small ? 13 : 14) * scale),
           ),
         ),
       ),
