@@ -50,3 +50,8 @@ publication.
    environment instead:
    flutter build web --dart-define=GEMINI_OAUTH_CLIENT_SECRET=value
    memex's Gemini sign-in therefore needs that define at build time.
+5. **Web shim for the test-harness check.** Upstream reads
+   Platform.environment to detect the Flutter test harness. dart:io is not
+   available on the web, so that call throws at runtime and the profile
+   setup can never complete in a web build. The lookup is skipped on the
+   web. Device builds are unaffected.

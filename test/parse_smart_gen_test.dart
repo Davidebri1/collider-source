@@ -1,4 +1,4 @@
-import 'package:collider_flutter/features/smartgen/screens/smartgen_screen.dart';
+import 'package:collider_flutter/features/smartgen/memex_pane.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

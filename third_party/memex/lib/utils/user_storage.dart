@@ -165,9 +165,17 @@ class UserStorage {
   /// One SharedPreferences load per process on device. Tests skip the cache
   /// so [SharedPreferences.setMockInitialValues] keeps working, unless
   /// [cachePrefsInTests] is set.
+  /// Whether the app is running under the Flutter test harness.
+  ///
+  /// [Platform.environment] is not available on the web, so the lookup is
+  /// skipped there.
+  static bool get _runningUnderFlutterTest {
+    if (kIsWeb) return false;
+    return Platform.environment.containsKey('FLUTTER_TEST');
+  }
+
   static Future<SharedPreferences> sharedPrefs() {
-    final useCache =
-        cachePrefsInTests || !Platform.environment.containsKey('FLUTTER_TEST');
+    final useCache = cachePrefsInTests || !_runningUnderFlutterTest;
     if (!useCache) {
       return prefsLoader();
     }
