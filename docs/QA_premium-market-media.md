@@ -5,7 +5,7 @@
 **Build:** `flutter build web --release --base-href /` (no embedded keys).
 **Device:** 405 x 874 CSS px, devicePixelRatio 2, Chrome via `Emulation.setDeviceMetricsOverride` (a real phone viewport).
 **Preview (production):** https://collider-build-source-main.pages.dev/?drawer=premium
-**Deployment:** 753f625d-377d-4c2a-b34c-d79b149b34bb (branch `main`, source `f49f000`) - https://753f625d.collider-build-source-main.pages.dev
+**Deployment:** 2c530ab2-4722-46c4-bbe7-907896402d7d (Production, branch `main`, source `16cff6e` = `origin/main`) - https://2c530ab2.collider-build-source-main.pages.dev (the alias above serves it)
 
 ## Acceptance criteria
 
