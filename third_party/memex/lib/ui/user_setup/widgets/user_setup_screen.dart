@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:google_fonts/google_fonts.dart';
@@ -15,6 +16,7 @@ import 'package:memex/ui/core/widgets/avatar_picker.dart';
 import 'package:memex/ui/core/widgets/character_avatar.dart';
 import 'package:memex/ui/core/widgets/language_picker.dart';
 import 'package:memex/ui/core/themes/app_colors.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// User setup screen. Shown when user opens app for the first time or no local userId.
 class UserSetupScreen extends StatefulWidget {
@@ -117,7 +119,7 @@ class _UserSetupScreenState extends State<UserSetupScreen> {
 
         // Step 2 for first-time flow: configure storage before model config/home.
         // On Android, skip storage setup — only app storage is available.
-        if (Platform.isIOS) {
+        if (MavisPlatform.isIOS) {
           final completedStorageSetup = await Navigator.push<bool>(
             context,
             MaterialPageRoute(
@@ -153,7 +155,18 @@ class _UserSetupScreenState extends State<UserSetupScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSubmitting = false);
-        ToastHelper.showError(context, e);
+        // Web: memex keeps its workspace in the device's file system, which
+        // the web target has no implementation for. Say what is true instead
+        // of showing the raw plugin error.
+        if (kIsWeb) {
+          ToastHelper.showError(
+            context,
+            'Memex keeps its workspace on the device. Open Collider on '
+            'Android or iOS to use Smart Gen.',
+          );
+        } else {
+          ToastHelper.showError(context, e);
+        }
       }
     }
   }

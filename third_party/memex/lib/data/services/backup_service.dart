@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 import 'package:memex/config/app_flavor.dart';
@@ -21,6 +22,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:synchronized/synchronized.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Keys to exclude from backup (Flutter internals, not user data).
 const _excludePrefKeys = <String>{'flutter.'};
@@ -328,7 +330,7 @@ class BackupService {
         appVersion: appVersion,
         buildNumber: buildNumber,
         flavor: AppFlavor.name,
-        platform: Platform.operatingSystem,
+        platform: kIsWeb ? 'web' : MavisPlatform.operatingSystem,
       ),
     );
 
@@ -614,7 +616,7 @@ class BackupService {
       throw Exception('No user logged in');
     }
 
-    if (Platform.isAndroid) {
+    if (MavisPlatform.isAndroid) {
       final treeUri = await UserStorage.getAndroidBackupTreeUri(userId);
       if (treeUri != null && treeUri.isNotEmpty) {
         final tempPath = await createBackup(
@@ -693,7 +695,7 @@ class BackupService {
       _logger.warning('Failed to prune default backups: $e', e, st);
     }
 
-    if (Platform.isAndroid) {
+    if (MavisPlatform.isAndroid) {
       final treeUri = await UserStorage.getAndroidBackupTreeUri(userId);
       if (treeUri != null && treeUri.isNotEmpty) {
         try {
@@ -788,7 +790,7 @@ class BackupService {
     }
 
     final userId = await UserStorage.getUserId();
-    if (Platform.isAndroid && userId != null && userId.isNotEmpty) {
+    if (MavisPlatform.isAndroid && userId != null && userId.isNotEmpty) {
       final treeUri = await UserStorage.getAndroidBackupTreeUri(userId);
       if (treeUri != null && treeUri.isNotEmpty) {
         try {
@@ -805,7 +807,7 @@ class BackupService {
 
   /// Pick and persist an Android backup directory via Storage Access Framework.
   static Future<AndroidBackupDirectory?> pickAndroidBackupDirectory() async {
-    if (!Platform.isAndroid) return null;
+    if (!MavisPlatform.isAndroid) return null;
 
     final result = await _backupStorageChannel.invokeMapMethod<String, dynamic>(
       'pickBackupDirectory',
@@ -829,7 +831,7 @@ class BackupService {
 
   /// Use the app-managed platform default backup directory.
   static Future<void> useDefaultBackupDirectory() async {
-    if (!Platform.isAndroid) return;
+    if (!MavisPlatform.isAndroid) return;
     final userId = await UserStorage.getUserId();
     if (userId != null && userId.isNotEmpty) {
       await UserStorage.clearAndroidBackupTree(userId);
@@ -845,7 +847,7 @@ class BackupService {
   /// Current automatic backup location with full path/URI details.
   static Future<BackupLocationInfo> currentBackupLocationInfo() async {
     final userId = await UserStorage.getUserId();
-    if (Platform.isAndroid && userId != null && userId.isNotEmpty) {
+    if (MavisPlatform.isAndroid && userId != null && userId.isNotEmpty) {
       final treeUri = await UserStorage.getAndroidBackupTreeUri(userId);
       final name = await UserStorage.getAndroidBackupTreeName(userId);
       if (treeUri != null && treeUri.isNotEmpty) {
@@ -857,7 +859,7 @@ class BackupService {
       }
     }
 
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       final iCloudDocumentsPath =
           await UserStorage.resolveICloudDocumentsPath();
       if (iCloudDocumentsPath != null && iCloudDocumentsPath.isNotEmpty) {
@@ -890,10 +892,10 @@ class BackupService {
   static Future<Directory> resolveDefaultBackupDirectory() async {
     String rootPath;
 
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       rootPath = await UserStorage.resolveICloudDocumentsPath() ??
           (await getApplicationDocumentsDirectory()).path;
-    } else if (Platform.isAndroid) {
+    } else if (MavisPlatform.isAndroid) {
       rootPath = (await getExternalStorageDirectory())?.path ??
           (await getApplicationDocumentsDirectory()).path;
     } else {

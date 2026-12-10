@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:memex/utils/logger.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 typedef PhotoThumbnailLoader = Future<Uint8List?> Function(
   AssetEntity asset,
@@ -295,7 +296,7 @@ class PhotoThumbnailService {
   ) {
     final option = buildPhotoThumbnailOption(
       size,
-      isApplePlatform: Platform.isIOS || Platform.isMacOS,
+      isApplePlatform: MavisPlatform.isIOS || MavisPlatform.isMacOS,
     );
     return asset.thumbnailDataWithOption(option, cancelToken: cancelToken);
   }

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:memex/data/services/app_action_service.dart';
 import 'package:memex/utils/logger.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 typedef AppActionPlatformSupport = bool Function();
 typedef InitialAppActionLinkReader = Future<String?> Function();
@@ -19,7 +20,7 @@ class AppActionLinkService {
     InitialAppActionLinkClearer? clearInitialLink,
     AppActionEventStreamFactory? eventStream,
   })  : _isSupportedPlatform =
-            isSupportedPlatform ?? (() => Platform.isAndroid || Platform.isIOS),
+            isSupportedPlatform ?? (() => MavisPlatform.isAndroid || MavisPlatform.isIOS),
         _readInitialLink = readInitialLink ??
             (() => _methodChannel.invokeMethod<String>('getInitialLink')),
         _clearInitialLink = clearInitialLink ??

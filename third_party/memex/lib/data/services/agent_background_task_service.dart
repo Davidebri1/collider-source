@@ -7,6 +7,7 @@ import 'package:memex/data/services/agent_background_status.dart';
 import 'package:memex/data/services/local_task_executor.dart';
 import 'package:memex/utils/logger.dart';
 import 'package:memex/utils/user_storage.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Keeps iOS informed while Memex agent tasks are active.
 ///
@@ -40,7 +41,7 @@ class AgentBackgroundTaskService {
       const AgentForegroundTaskSnapshot.empty();
 
   Future<void> initializeNativeBridge() async {
-    if (!Platform.isIOS || _bridgeInitialized) return;
+    if (!MavisPlatform.isIOS || _bridgeInitialized) return;
 
     _bridgeInitialized = true;
     _channel.setMethodCallHandler(_handleNativeCall);
@@ -59,7 +60,7 @@ class AgentBackgroundTaskService {
   }
 
   Future<void> startMonitoring() async {
-    if (!Platform.isIOS) return;
+    if (!MavisPlatform.isIOS) return;
     await initializeNativeBridge();
 
     _executorReady = true;
@@ -111,7 +112,7 @@ class AgentBackgroundTaskService {
   }
 
   Future<void> stopMonitoring({String reason = 'stopped'}) async {
-    if (!Platform.isIOS) return;
+    if (!MavisPlatform.isIOS) return;
 
     _executorReady = false;
     _pendingNativeRun = false;
@@ -142,7 +143,7 @@ class AgentBackgroundTaskService {
   }
 
   Future<void> onAppPaused() async {
-    if (!Platform.isIOS || !_executorReady) return;
+    if (!MavisPlatform.isIOS || !_executorReady) return;
 
     final snapshot =
         await LocalTaskExecutor.instance.getRunnableTaskActivitySnapshot();
@@ -150,7 +151,7 @@ class AgentBackgroundTaskService {
   }
 
   Future<void> onAppResumed() async {
-    if (!Platform.isIOS || !_executorReady) return;
+    if (!MavisPlatform.isIOS || !_executorReady) return;
 
     await AgentForegroundTaskTracker.instance.clearAttention();
     await AgentForegroundTaskTracker.instance.clearPause();
@@ -234,7 +235,7 @@ class AgentBackgroundTaskService {
     TaskActivitySnapshot snapshot, {
     required String reason,
   }) async {
-    if (!Platform.isIOS || !_bridgeInitialized) return;
+    if (!MavisPlatform.isIOS || !_bridgeInitialized) return;
 
     _latestTaskSnapshot = snapshot;
     final foregroundSnapshot = _latestForegroundSnapshot.hasActiveTasks ||
@@ -289,7 +290,7 @@ class AgentBackgroundTaskService {
     required bool success,
     required String reason,
   }) async {
-    if (!Platform.isIOS || !_bridgeInitialized || !_nativeBackgroundRunOpen) {
+    if (!MavisPlatform.isIOS || !_bridgeInitialized || !_nativeBackgroundRunOpen) {
       return;
     }
 

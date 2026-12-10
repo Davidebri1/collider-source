@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
 import '../data/services/gemini_auth_service.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 const _codeAssistEndpoint = 'https://cloudcode-pa.googleapis.com';
 const _codeAssistHeaders = {
@@ -22,12 +24,15 @@ class GeminiOAuthProject {
 
   /// User-Agent matching gemini-cli so Code Assist backend accepts the request.
   static String get geminiCliUserAgent {
-    final os = Platform.isAndroid
-        ? 'android'
-        : Platform.isIOS
-            ? 'ios'
-            : Platform.operatingSystem;
-    final arch = Platform.version.contains('arm') ? 'arm64' : 'x64';
+    // Web: dart:io's MavisPlatform.operatingSystem throws Unsupported operation.
+    final os = kIsWeb
+        ? 'web'
+        : MavisPlatform.isAndroid
+            ? 'android'
+            : MavisPlatform.isIOS
+                ? 'ios'
+                : MavisPlatform.operatingSystem;
+    final arch = kIsWeb || !MavisPlatform.version.contains('arm') ? 'x64' : 'arm64';
     return 'GeminiCLI/1.0.0/gemini-code-assist ($os; $arch)';
   }
 

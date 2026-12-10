@@ -11,6 +11,7 @@ import 'package:memex/data/services/agent_queue_background_worker.dart';
 import 'package:memex/data/services/file_logger_service.dart'; // Added
 import 'health_strategies.dart';
 import 'package:memex/utils/logger.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 /// Configuration for handling a specific Health Data Type
 class HealthStrategyConfig {
@@ -45,7 +46,7 @@ class HealthService {
   List<HealthDataType> get registeredTypes => _configs.keys.toList();
 
   void _registerStrategies() {
-    if (Platform.isAndroid) {
+    if (MavisPlatform.isAndroid) {
       // Android: Only steps via Pedometer (Health Connect permissions removed
       // to comply with Google Play policy).
       _configs[HealthDataType.STEPS] = HealthStrategyConfig(
@@ -103,7 +104,7 @@ class HealthService {
   /// Request all necessary permissions in one batch prompt
   Future<void> requestAllPermissions() async {
     try {
-      if (Platform.isAndroid) {
+      if (MavisPlatform.isAndroid) {
         // Android: only Pedometer
         if (_configs.containsKey(HealthDataType.STEPS)) {
           final primary = _configs[HealthDataType.STEPS]?.primaryFetcher;

@@ -14,6 +14,7 @@ import 'package:memex/utils/logger.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:memex/utils/async_work_queue.dart';
+import 'package:memex/utils/mavis_platform.dart';
 
 typedef TempDirectoryProvider = Future<Directory> Function();
 typedef NetworkImageFetcher = Future<http.Response> Function(Uri uri);
@@ -88,7 +89,7 @@ class ImagePreviewCacheService {
     required int maxHeight,
     required int quality,
   }) async {
-    if (Platform.isIOS) {
+    if (MavisPlatform.isIOS) {
       final success = await _channel.invokeMethod<bool>('create', {
         'source': sourcePath,
         'target': targetPath,
