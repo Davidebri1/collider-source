@@ -11,11 +11,9 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/audio/music_player.dart';
 import '../../core/media/theme_catalog.dart';
-import '../../core/theme/app_font.dart';
 import '../../core/theme/specular_border.dart';
 import '../../core/vision/vision_kit.dart';
 import '../../models/theme_def.dart';
-import '../../core/vision/depth_of_field.dart';
 import '../music/song_wheel.dart';
 import 'premium_market_ambient.dart';
 import 'theme_living_media.dart';
@@ -114,9 +112,21 @@ const double _kHighVelocityThreshold = 2.0;
 const double _kRadius = 10;
 // border border-gray-800/30  (#1E2939 @ 30%)
 const Color _kCoverBorder = Color(0x00000000); // no outline
-// v9.1.7 (#40): the source's CSS cover shadows (and the 1px white ring that
-// read as a light outline, #37) were unused hand-made shadows; covers use
-// VElev.e6 / e12 (below).
+// img boxShadow: 0 25px 50px -12px rgba(0,0,0,0.9), 0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.1)
+const List<_CssShadow> _kCoverShadows = [
+  _CssShadow(0, 25, 50, -12, Color.fromRGBO(0, 0, 0, 0.9)),
+  _CssShadow(0, 8, 32, 0, Color.fromRGBO(0, 0, 0, 0.6)),
+  _CssShadow(0, 0, 0, 1, Color.fromRGBO(255, 255, 255, 0.1)),
+];
+// The two blurred layers (cached as one image) and the crisp 1px ring.
+const List<_CssShadow> _kCoverShadowsBlurred = [
+  _CssShadow(0, 25, 50, -12, Color.fromRGBO(0, 0, 0, 0.9)),
+  _CssShadow(0, 8, 32, 0, Color.fromRGBO(0, 0, 0, 0.6)),
+];
+// center border overlay: border-white/30 shadow-2xl (0 25px 50px -12px #00000040)
+const List<_CssShadow> _kShadow2xl = [
+  _CssShadow(0, 25, 50, -12, Color.fromRGBO(0, 0, 0, 0.25)),
+];
 
 // ReflectionComponent
 const double _kReflectionOpacityCenter = 0.9;
@@ -168,7 +178,7 @@ const double _kGlassSigma = 28;
 // p-2 8 + h2 28 + mb-2 8 + song carousel (3 slots x 44) + mb-4 16 + action 36 + p-2 8
 // Rows are 44 px: each carries its own 44 px play button (v8.3, D37).
 const double _kSongRowExtent = 44;
-const int _kSongSlots = 5;
+const int _kSongSlots = 3;
 const double _kSongsBlockHeight = _kSongSlots * _kSongRowExtent;
 const double _kActionHeight = 36;
 const double _kNoSongsGap = 12;
@@ -331,7 +341,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   }
 
   /// A still (not premium) is free: it applies straight away.
-  bool _owned(WallpaperTheme t) => !t.isPremium || _store.isUnlocked(t.id);
+  bool _owned(WallpaperTheme t) => themeIsSettable(t, _store);
 
   void _onCatalogChanged() {
     if (!mounted) return;
@@ -453,30 +463,13 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       // label form, fixed height) is centred between it and the bottom bar.
       const mainTop =
           _kHeaderHeight + _kSearchPad + _kSearchHeight + _kSearchHintGap + _kSearchPad;
-      // v9.1.7 (#6/#7): docked mode. The shell ends this pane above the
-      // ticker band, so the bottom bar is no longer inside it and the stage
-      // scales down (as one unit) until the name, song and action still fit.
-      final docked = h < MediaQuery.sizeOf(context).height - 1;
-      // Phone: pin a glass song band above the dock and give the coverflow
-      // whatever height is left. The band is opaque, so reflections and the
-      // home text cannot show through the titles.
-      const phoneBand = 252.0;
-      final topChrome = MediaQuery.paddingOf(context).top + 112;
-      final reserve = isMobile ? barReserve : (docked ? 0.0 : barReserve);
-      final mainHeight = math.max(0.0, h - mainTop - reserve);
-      const labelsDocked = _kLabelsBlockHeight;
-      final stageH = isMobile
-          ? (h - topChrome - reserve - phoneBand - 12).clamp(200.0, 460.0)
-          : docked
-              ? (mainHeight - _kLabelsMarginTop - labelsDocked).clamp(_kStageHeight * 0.55, _kStageHeight).toDouble()
-              : _kStageHeight;
-      final contentHeight =
-          stageH + _kLabelsMarginTop + (docked ? labelsDocked : _kLabelsBlockHeight);
+      final mainHeight = math.max(0.0, h - mainTop - barReserve);
+      const contentHeight =
+          _kStageHeight + _kLabelsMarginTop + _kLabelsBlockHeight;
       final contentTop =
           mainTop + math.max(0.0, (mainHeight - contentHeight) / 2);
-      final stageTop = isMobile ? topChrome : contentTop;
-      final labelsTop = isMobile ? h - reserve - phoneBand : stageTop + stageH + _kLabelsMarginTop;
-      final labelsH = isMobile ? phoneBand : _kLabelsBlockHeight;
+      final stageTop = contentTop;
+      final labelsTop = stageTop + _kStageHeight + _kLabelsMarginTop;
       final contentWidth = w - _kMainPadX * 2;
       final searchWidth = math.min(w - _kSearchPad * 2, _kSearchMaxWidth);
 
@@ -491,7 +484,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
         // The app shell's bottom bar (PermanentNavBar: VOrnament, elevated
         // glass, 3 x 44 circles) and the Buy / Apply / Subscribe capsule:
         // same material blur, applied to the video behind them.
-        if (!docked) AmbientGlass(
+        AmbientGlass(
             Rect.fromLTWH((w - _kBarWidth) / 2,
                 h - _kBarBottom - MediaQuery.paddingOf(context).bottom - _kBarHeight,
                 _kBarWidth, _kBarHeight),
@@ -557,39 +550,28 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
               // SimpleBackgroundVideo: fixed 100vw x 100vh, overflow hidden;
               // the media is 200vw x 200vh centred. Always on (autoplay).
               if (selected != null)
-                // Ticker under Premium: the full-bleed ambient was opaque and
-                // hid the ticker entirely; at 45% the blurred ticker shows.
                 Positioned.fill(
-                  child: Opacity(opacity: 0.45, child: SimpleBackgroundVideoAmbient(
+                  child: SimpleBackgroundVideoAmbient(
                     theme: selected,
                     owned: kOwnedBrighterState && _owned(selected),
                     glass: kIsWeb ? glass : const [],
-                  )),
+                  ),
                 ),
 
               // No search results: an empty stage, no copy (v8.3, D45).
               if (_themes.isNotEmpty && selected != null) ...[
                 // Label form (z 250) sits under the CoverFlow wrapper (z 300)
                 Positioned(
-                  left: isMobile ? 16 : 0,
-                  right: isMobile ? 16 : 0,
+                  left: 0,
+                  right: 0,
                   top: labelsTop,
-                  height: labelsH,
+                  height: _kLabelsBlockHeight,
                   // Top-aligned: with songs the column fills the block exactly
                   // (as before); without songs it ends under the name.
                   // Hidden under the detail view so the name shows once.
                   child: Opacity(opacity: _exploded ? 0 : 1, child: Align(
                     alignment: Alignment.topCenter,
-                    child: isMobile
-                        ? DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: const Color(0xF2161820),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(color: const Color(0x66FFFFFF)),
-                            ),
-                            child: _buildLabels(selected, contentWidth, band: true),
-                          )
-                        : _buildLabels(selected, contentWidth),
+                    child: _buildLabels(selected, contentWidth),
                   )),
                 ),
                 // CoverFlow wrapper
@@ -599,10 +581,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                   left: _kMainPadX,
                   right: _kMainPadX,
                   top: stageTop,
-                  height: stageH,
-                  child: ClipRect(child: FittedBox(
-                    fit: BoxFit.contain,
-                    alignment: Alignment.topCenter,
+                  height: _kStageHeight,
+                  child: Center(
                     child: SizedBox(
                       width: math.min(contentWidth, _kStageMaxWidth),
                       height: _kStageHeight,
@@ -625,7 +605,6 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                         },
                       ),
                     ),
-                  ),
                   ),
                 ),
               ],
@@ -743,9 +722,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   // distance; it fades in on each theme
   // change. No carousel at all for a theme without songs: the Buy / Apply /
   // action then sits _kNoSongsGap under the name.
-  Widget _buildLabels(WallpaperTheme t, double maxWidth, {bool band = false}) {
+  Widget _buildLabels(WallpaperTheme t, double maxWidth) {
     final tracks = MusicPlayer.themeTracks(t.id);
-    final slots = band ? 3 : _kSongSlots;
     final wheelWidth = math.min(maxWidth - 16, 340.0);
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -770,13 +748,8 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                 )),
               )),
             ),
-            if (band) ...[
-              const SizedBox(height: 6),
-              Container(width: 72, height: 1, color: const Color(0x55FFFFFF)),
-              const SizedBox(height: 8),
-            ],
             if (tracks.isNotEmpty) ...[
-              if (!band) const SizedBox(height: 8),
+              const SizedBox(height: 8),
               // Cinematic fade-in per theme: a slow ease-out rise from 0, run on
               // every theme change (keyed by theme, so it restarts even when
               // the previous theme had no songs and the wheel was absent).
@@ -795,7 +768,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                   queueId: 'theme:${t.id}',
                   width: wheelWidth,
                   itemExtent: _kSongRowExtent,
-                  maxVisible: slots,
+                  maxVisible: _kSongSlots,
                   centerStyle: _inter(TextStyle(
                     fontSize: 16,
                     height: 24 / 16,
@@ -1344,15 +1317,13 @@ class _CoverFlowState extends State<_CoverFlow> {
                         if (!_onScreen(pose, coverSize, originX)) {
                           return const SizedBox.shrink();
                         }
-                        final dist = (_rel(i).abs() / 4).clamp(0.0, 1.0);
-                        final face = dist < 0.05 ? child! : DepthOfField(distance: dist, nearSigma: 0, farSigma: 5.5, child: child!);
                         return Opacity(
                           opacity: pose.opacity.clamp(0.0, 1.0),
                           child: Transform(
                             // transform-origin: centre of the cover box
                             alignment: const Alignment(0, -0.5),
                             transform: pose.matrix(),
-                            child: face,
+                            child: child,
                           ),
                         );
                       },
@@ -2101,7 +2072,7 @@ LinearGradient _cssLinearGradient(
 
 /// Export font is `ui-sans-serif, system-ui, sans-serif`; the platform
 /// substitute on web/Android/Windows is Inter (AUTHORITY S-C13).
-TextStyle _inter(TextStyle s) => appFont(textStyle: s, fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color, height: s.height, letterSpacing: s.letterSpacing ?? (s.fontSize != null && s.fontSize! <= 17 ? -0.4 : null));
+TextStyle _inter(TextStyle s) => s.copyWith(fontFamily: 'GoogleSansFlex');
 
 /// CSS drop-shadow(x y blur color): sigma = blur / 2.
 Shadow _cssDropShadow(double x, double y, double blur, Color color) {

@@ -1,7 +1,7 @@
-name: collider_flutter
-description: 'Collider - AAA Multi-Model AI Spatial Client with VisionOS Glass, 3D Consensus Galaxy, and Smart Gen Suite'
+name: mavis
+description: 'Mavis - spatial AI client with optical glass windows, multi-model ticker, Smart Gen hub and a built-in design system'
 publish_to: 'none'
-version: 9.1.4+95
+version: 1.0.0+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -12,13 +12,20 @@ dependencies:
     sdk: flutter
   flutter_riverpod: ^2.5.1
   flutter_animate: ^4.5.0
+  animations: ^3.0.0
+  shimmer: ^4.0.0
+  liquid_glass_widgets: ^1.25.2
+  material_ui: ^1.9.0
+  gpt_markdown: ^1.4.1
+  url_launcher: ^6.3.3
+  flutter_quill: ^11.6.0
   google_fonts: ^6.2.1
   glassmorphism: ^3.0.0
   matrix4_transform: ^2.0.1
   dio: ^5.4.3+1
   supabase_flutter: ^2.5.6
   shared_preferences: ^2.2.3
-  intl: ^0.19.0
+  intl: ^0.20.2
   uuid: ^4.4.0
   webview_flutter: ^4.7.0
   file_picker: ^10.3.0
@@ -30,6 +37,17 @@ dependencies:
   just_audio: ^0.10.6
   path_provider: ^2.1.6
   open_filex: ^4.7.0
+  provider: ^6.1.2
+  table_calendar: ^3.1.2
+  trina_grid: ^1.0.0
+  planka_app:
+    path: packages/smartgen_planka
+  syncfusion_flutter_pdf: ^33.2.13
+  excel: ^4.0.6
+  docx_to_text: ^1.0.1
+  enough_icalendar: ^0.17.0
+  image: 4.3.0
+  archive: 3.6.1
 
 dev_dependencies:
   flutter_test:
@@ -43,6 +61,8 @@ flutter:
   # Bundled: fallback catalog JSON + the Instrument Sans family.
   assets:
     - assets/html/
+    - assets/branding/
+    - assets/smartgen/
 
   # v9: the type family is bundled, not fetched (one family, on disk, always).
   fonts:
@@ -56,6 +76,10 @@ flutter:
           weight: 600
         - asset: assets/fonts/GoogleSansFlex-700.ttf
           weight: 700
-    - family: Inter
-      fonts:
-        - asset: assets/fonts/InterVariable.ttf
+
+dependency_overrides:
+  font_awesome_flutter: ^11.0.0
+  intl: ^0.20.2
+  just_audio: ^0.10.6
+  fwfh_just_audio: ^0.17.0
+

@@ -4,9 +4,14 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
+import '../../core/media/theme_catalog.dart';
 import '../../core/theme/app_font.dart';
+import '../../models/theme_def.dart';
+import '../theme/theme_living_media.dart';
 import 'sg_model.dart';
+import 'sg_free_drag.dart';
 
 class SgScroll extends ScrollBehavior {
   const SgScroll();
@@ -83,21 +88,61 @@ class _SgPulseState extends State<SgPulse> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) => AnimatedBuilder(animation: c, builder: (_, __) => widget.child());
 }
 
-/// The card's cover image, full width, when a file is attached.
+/// A real photo, not the 10×10 seed that only exists so album cards have bytes.
+bool _hasPhoto(SgCard card) {
+  if (card.files.isEmpty) return false;
+  return card.files.first.dataUrl != kSeedPng;
+}
+
+/// The card cover. A photo fills the band. A colour-only cover is a solid
+/// banner of the card colour, so it reads as a cover rather than an empty box.
 class SgCover extends StatelessWidget {
-  const SgCover({super.key, required this.card});
+  const SgCover({super.key, required this.card, this.height = 96});
   final SgCard card;
+  final double height;
+
   @override
   Widget build(BuildContext context) {
-    if (card.files.isEmpty) return const SizedBox.shrink();
+    final radius = BorderRadius.circular(12);
+    if (!_hasPhoto(card)) return _banner(radius);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: radius,
       child: Image.memory(
         _bytes(card.files.first.dataUrl),
-        height: 160,
+        height: height,
         width: double.infinity,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        errorBuilder: (_, __, ___) => _banner(radius),
+      ),
+    );
+  }
+
+  Widget _banner(BorderRadius radius) {
+    if (card.color == 0) {
+      return Container(
+        height: height,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          color: const Color(0xFF2A2D35),
+          border: Border.all(color: const Color(0x33FFFFFF)),
+        ),
+      );
+    }
+    final color = Color(card.color);
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.alphaBlend(Colors.white.withValues(alpha: 0.18), color),
+            color,
+          ],
+        ),
       ),
     );
   }
@@ -110,60 +155,116 @@ class SgFace extends StatelessWidget {
   final bool compact;
   final bool back;
 
+  static const Color _glass = Color(0xFF2A2D35);
+  static const Color _ink = Color(0xFFFFFFFF);
+  static const Color _muted = Color(0xB3FFFFFF);
+  static const Color _line = Color(0x33FFFFFF);
+
   @override
   Widget build(BuildContext context) {
-    const paper = Color(0xFFFAF7F2);
-    const ink = Color(0xFF1C1B19);
-    final accent = Color(card.color);
-    final wash = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.alphaBlend(accent.withValues(alpha: 0.22), paper), paper]);
+    final tinted = card.color != 0;
+    final wash = tinted ? Color.alphaBlend(Color(card.color).withValues(alpha: 0.40), _glass) : _glass;
     if (back) {
+      final hidden = [
+        if (card.hiddenNotes.isNotEmpty) card.hiddenNotes,
+        for (final k in card.hiddenKeys) '$k (hidden)',
+      ];
       return Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE4DDD4))),
-        child: Text(card.hiddenNotes.isEmpty ? 'Hidden fields' : card.hiddenNotes, style: appFont(fontSize: 12, color: ink)),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: _glass, borderRadius: BorderRadius.circular(10), border: Border.all(color: _line)),
+        child: Text(hidden.isEmpty ? 'Hidden fields' : hidden.join('\n'), style: appFont(fontSize: 12, color: const Color(0xFFB0B0B0))),
       );
     }
-    final labels = [for (final id in card.labelIds) ...board.labels.where((l) => l.id == id)];
+    final labels = card.attrHidden('labels') ? <SgLabel>[] : [for (final id in card.labelIds) ...board.labels.where((l) => l.id == id)];
+    final doneChecks = card.checks.where((k) => k.done).length;
+    final hasDesc = !card.attrHidden('description') && card.description.trim().isNotEmpty;
+    final showDue = !card.attrHidden('due');
+    final showChecks = !card.attrHidden('checklist');
+    final showFiles = !card.attrHidden('attachments');
+    final showMembers = !card.attrHidden('members');
     return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(gradient: wash, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE4DDD4))),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: wash, borderRadius: BorderRadius.circular(10), border: Border.all(color: _line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (card.files.isNotEmpty)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.memory(_bytes(card.files.first.dataUrl), height: compact ? 36 : 56, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(height: 36)),
-          ),
-        if (labels.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Wrap(spacing: 4, children: [for (final l in labels) Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1), decoration: BoxDecoration(color: Color(l.color), borderRadius: BorderRadius.circular(4)), child: Text(l.title, style: appFont(fontSize: 9, color: Colors.white, fontWeight: FontWeight.w700)))]),
-        ],
-        const SizedBox(height: 4),
-        Text(card.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
-        if (!compact && card.description.isNotEmpty)
-          Text(card.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 11, color: const Color(0xFF4A453E))),
-        if (card.type == SgType.job && card.company.isNotEmpty)
-          Text('${card.company} · ${card.positionTitle}', maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 10, color: const Color(0xFF4A453E))),
-        const SizedBox(height: 4),
-        Row(children: [
-          if (card.urgent && card.dueMs != null) SgClock(dueMs: card.dueMs!),
-          if (card.urgent && card.dueMs == null) _pulse(),
-          const Spacer(),
-          for (final m in card.members.take(3))
-            Container(
-              margin: const EdgeInsets.only(left: 2),
-              width: 16,
-              height: 16,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(8)),
-              child: Text(m.isEmpty ? '?' : m[0], style: appFont(fontSize: 9, color: Colors.white, fontWeight: FontWeight.w700)),
-            ),
-        ]),
+        if (tinted)
+          Container(height: compact ? 8 : 12, width: double.infinity, color: Color(card.color)),
+        if (_hasPhoto(card))
+          Image.memory(_bytes(card.files.first.dataUrl), height: compact ? 48 : 72, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (labels.isNotEmpty) ...[
+              Wrap(spacing: 4, runSpacing: 4, children: [
+                for (final l in labels)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(color: Color(l.color), borderRadius: BorderRadius.circular(999)),
+                    child: Text(l.title, style: appFont(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700)),
+                  ),
+              ]),
+              const SizedBox(height: 6),
+            ],
+            Text(card.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 14, fontWeight: FontWeight.w700, color: _ink)),
+            if (!compact && hasDesc) ...[
+              const SizedBox(height: 4),
+              Text(card.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 11, color: _muted)),
+            ],
+            if (card.type == SgType.job && card.company.isNotEmpty)
+              Text('${card.company} · ${card.positionTitle}', maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 10, color: _muted)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (showDue && card.urgent && card.dueMs != null) SgClock(dueMs: card.dueMs!),
+              if (showDue && !card.urgent && card.dueMs != null) _dueChip(card.dueMs!),
+              if (showDue && card.urgent && card.dueMs == null) _pulse(),
+              if (showChecks && card.checks.isNotEmpty) _meta(Icons.check_box_outlined, '$doneChecks/${card.checks.length}'),
+              if (showFiles && card.files.isNotEmpty) _meta(Icons.attach_file, '${card.files.length}'),
+              if (hasDesc) const Icon(Icons.notes_rounded, size: 14, color: _muted),
+              for (final k in card.hiddenKeys)
+                Text(k, style: appFont(fontSize: 10, color: const Color(0x66FFFFFF), decoration: TextDecoration.lineThrough)),
+              if (showMembers)
+              for (final m in card.members.take(3))
+                Container(
+                  width: 18,
+                  height: 18,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(9), border: Border.all(color: _line)),
+                  child: Text(m.isEmpty ? '?' : m[0].toUpperCase(), style: appFont(fontSize: 9, color: Colors.white, fontWeight: FontWeight.w700)),
+                ),
+            ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _meta(IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(999)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 12, color: _muted),
+        const SizedBox(width: 3),
+        Text(text, style: appFont(fontSize: 10, fontWeight: FontWeight.w600, color: _ink)),
+      ]),
+    );
+  }
+
+  Widget _dueChip(int dueMs) {
+    final d = DateTime.fromMillisecondsSinceEpoch(dueMs);
+    final label = '${d.month}/${d.day}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(999)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.schedule, size: 12, color: _muted),
+        const SizedBox(width: 3),
+        Text(label, style: appFont(fontSize: 10, fontWeight: FontWeight.w600, color: _ink)),
       ]),
     );
   }
 
   Widget _pulse() {
-      return SgPulse(child: () {
+    return SgPulse(child: () {
       return Container(
         width: 8,
         height: 8,
@@ -183,8 +284,91 @@ Uint8List _bytes(String dataUrl) {
   }
 }
 
+bool _isImageFile(SgFile f) {
+  final n = f.name.toLowerCase();
+  return n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.webp') || n.endsWith('.gif') || f.dataUrl.startsWith('data:image');
+}
+
+SgFile? _firstImage(SgCard c) {
+  for (final f in c.files) {
+    if (_isImageFile(f)) return f;
+  }
+  return null;
+}
+
+class _WoodPainter extends CustomPainter {
+  const _WoodPainter({this.tint = const Color(0xFF8B5E3C)});
+  final Color tint;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final base = Paint()..color = tint;
+    canvas.drawRect(Offset.zero & size, base);
+    final dark = Paint()
+      ..color = Color.lerp(tint, Colors.black, 0.22)!
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    final light = Paint()
+      ..color = Color.lerp(tint, const Color(0xFFF0D9B5), 0.35)!
+      ..strokeWidth = 0.8
+      ..style = PaintingStyle.stroke;
+    for (var i = 0; i < size.height.toInt(); i += 7) {
+      final path = Path();
+      path.moveTo(0, i.toDouble());
+      for (var x = 0.0; x <= size.width; x += 18) {
+        final wobble = math.sin((x + i) * 0.045) * 2.4 + math.sin((x - i) * 0.02) * 1.2;
+        path.lineTo(x, i + wobble);
+      }
+      canvas.drawPath(path, i % 14 == 0 ? dark : light);
+    }
+    // Knots
+    final knot = Paint()..color = Color.lerp(tint, Colors.black, 0.28)!;
+    canvas.drawOval(Rect.fromCenter(center: Offset(size.width * 0.22, size.height * 0.35), width: 28, height: 18), knot);
+    canvas.drawOval(Rect.fromCenter(center: Offset(size.width * 0.72, size.height * 0.62), width: 22, height: 14), knot..color = Color.lerp(tint, Colors.black, 0.2)!);
+  }
+  @override
+  bool shouldRepaint(covariant _WoodPainter old) => old.tint != tint;
+}
+
+class _CorkPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFC9A66B));
+    final rnd = math.Random(7);
+    for (var i = 0; i < 180; i++) {
+      final x = rnd.nextDouble() * size.width;
+      final y = rnd.nextDouble() * size.height;
+      final r = 1.0 + rnd.nextDouble() * 3.5;
+      canvas.drawCircle(Offset(x, y), r, Paint()..color = Color.fromRGBO(120 + rnd.nextInt(60), 80 + rnd.nextInt(40), 40 + rnd.nextInt(30), 0.35 + rnd.nextDouble() * 0.35));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
+class _MapOceanPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF1A3A5C), Color(0xFF0E2438)]).createShader(rect));
+    final wave = Paint()
+      ..color = const Color(0x2239A0D0)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (var y = 12.0; y < size.height; y += 18) {
+      final path = Path()..moveTo(0, y);
+      for (var x = 0.0; x <= size.width; x += 16) {
+        path.lineTo(x, y + math.sin(x * 0.08 + y) * 2);
+      }
+      canvas.drawPath(path, wave);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
+
 class SgKanban extends StatefulWidget {
-  const SgKanban({super.key, required this.store, required this.onOpen, this.multi = false, this.selected = const {}, this.onSelect, this.initialPage = 0});
+  const SgKanban({super.key, required this.store, required this.onOpen, this.multi = false, this.selected = const {}, this.onSelect, this.initialPage = 0, this.forceHotListId, this.liftCardId});
   final SgStore store;
   final void Function(SgCard) onOpen;
   final bool multi;
@@ -193,10 +377,12 @@ class SgKanban extends StatefulWidget {
   /// Capture hook. 0 is the first list. A fraction such as 0.5 rests between
   /// two snap points. `orderedLists.length` is the "+ Add list" column.
   final double initialPage;
+  final String? forceHotListId;
+  final String? liftCardId;
 
-  /// The column takes this share of the pane, so about 19% of the next list
-  /// stays on screen. (1 - 0.84) / 0.84 = 0.19.
-  static const double listFraction = 0.84;
+  /// The column takes this share of the pane, so about 18% of the next list
+  /// stays on screen. (1 - 0.85) / 0.85 ≈ 0.18.
+  static const double listFraction = 0.85;
 
   @override
   State<SgKanban> createState() => _SgKanbanState();
@@ -261,18 +447,40 @@ class _SgKanbanState extends State<SgKanban> {
   Widget build(BuildContext context) {
     final b = widget.store.board!;
     final lists = b.orderedLists;
-    return ScrollConfiguration(
-      behavior: const SgScroll(),
-      child: PageView.builder(
-        controller: _pages,
-        padEnds: false,
-        pageSnapping: !_holdBetween,
-        itemCount: lists.length + 1,
-        itemBuilder: (context, i) {
-          return i == lists.length ? _addList() : _column(b, lists[i]);
-        },
-      ),
-    );
+    final count = lists.length + 1;
+    final lift = widget.liftCardId == null ? null : widget.store.byId(widget.liftCardId);
+    return LayoutBuilder(builder: (context, box) {
+      return SizedBox(
+        height: box.maxHeight,
+        width: box.maxWidth,
+        child: Stack(children: [
+          ScrollConfiguration(
+            behavior: const SgScroll(),
+            child: PageView.builder(
+              controller: _pages,
+              padEnds: false,
+              pageSnapping: !_holdBetween,
+              itemCount: count,
+              itemBuilder: (context, i) => i == lists.length ? _addList() : _column(b, lists[i]),
+            ),
+          ),
+          if (lift != null)
+            Positioned(
+              left: box.maxWidth * 0.28,
+              top: box.maxHeight * 0.28,
+              child: Material(
+                elevation: 16,
+                color: Colors.transparent,
+                shadowColor: Colors.black87,
+                child: SizedBox(
+                  width: box.maxWidth * 0.55,
+                  child: Transform.scale(scale: 1.08, child: SgFace(card: lift, board: b, compact: true)),
+                ),
+              ),
+            ),
+        ]),
+      );
+    });
   }
 
   Widget _column(SgBoard b, SgList list) {
@@ -281,19 +489,16 @@ class _SgKanbanState extends State<SgKanban> {
       onWillAcceptWithDetails: (d) => widget.store.byId(d.data) != null,
       onAcceptWithDetails: (d) => widget.store.moveCard(d.data, list.id),
       builder: (context, candidate, _) {
-        final hot = candidate.isNotEmpty;
+        final hot = candidate.isNotEmpty || widget.forceHotListId == list.id;
         return Padding(
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: hot ? const Color(0xFFFFFFFF) : const Color(0xF7FFFFFF),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: hot ? const Color(0xFF3D7A6A) : const Color(0x14000000), width: hot ? 1.5 : 1),
-              ),
-              child: _KanbanColumn(store: widget.store, board: b, list: list, cards: cards, multi: widget.multi, selected: widget.selected, onOpen: widget.onOpen, onSelect: widget.onSelect),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: hot ? const Color(0xE62A2D35) : const Color(0xCC2A2D35),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: hot ? const Color(0xFF7AD4B8) : const Color(0x33FFFFFF), width: hot ? 1.5 : 1),
             ),
+            child: _KanbanColumn(store: widget.store, board: b, list: list, cards: cards, multi: widget.multi, selected: widget.selected, onOpen: widget.onOpen, onSelect: widget.onSelect),
           ),
         );
       },
@@ -345,16 +550,20 @@ class _KanbanColumnState extends State<_KanbanColumn> {
 
   @override
   Widget build(BuildContext context) {
-    const ink = Color(0xFF1C1B19);
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 0, 0),
-        child: Row(children: [
-          Expanded(child: Text(widget.list.title, style: appFont(fontSize: 17, fontWeight: FontWeight.w700, color: ink))),
-          IconButton(
-            tooltip: 'List menu',
-            onPressed: () => setState(() => _menu = !_menu),
-            icon: const Icon(Icons.more_horiz, color: ink, size: 22),
+    const ink = Color(0xFFFFFFFF);
+    const muted = Color(0xB3FFFFFF);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: 44,
+        child: Stack(alignment: Alignment.center, children: [
+          Text(widget.list.title, textAlign: TextAlign.center, style: appFont(fontSize: 16, fontWeight: FontWeight.w700, color: ink)),
+          Align(
+            alignment: Alignment.centerRight,
+            child: IconButton(
+              tooltip: 'List menu',
+              onPressed: () => setState(() => _menu = !_menu),
+              icon: const Icon(Icons.more_horiz, color: muted, size: 22),
+            ),
           ),
         ]),
       ),
@@ -367,19 +576,21 @@ class _KanbanColumnState extends State<_KanbanColumn> {
             child: Text('Add a card', style: appFont(fontSize: 15, color: ink)),
           ),
         ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [for (final c in widget.cards) _tile(c)],
+      Expanded(
+        child: ScrollConfiguration(
+          behavior: const SgScroll(),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            children: [for (final c in widget.cards) _tile(c)],
+          ),
         ),
       ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
         child: TextButton(
           style: TextButton.styleFrom(alignment: Alignment.centerLeft, minimumSize: const Size(double.infinity, 44)),
           onPressed: _add,
-          child: Text('+ Add a card', style: appFont(fontSize: 16, color: const Color(0xFF5C564E))),
+          child: Text('+ Add a card', style: appFont(fontSize: 15, color: muted)),
         ),
       ),
     ]);
@@ -391,7 +602,12 @@ class _KanbanColumnState extends State<_KanbanColumn> {
       padding: const EdgeInsets.only(bottom: 6),
       child: LongPressDraggable<String>(
         data: c.id,
-        feedback: SizedBox(width: 150, child: Transform.scale(scale: 1.04, child: SgFace(card: c, board: widget.board, compact: true))),
+        feedback: Material(
+          elevation: 12,
+          color: Colors.transparent,
+          shadowColor: Colors.black54,
+          child: SizedBox(width: 150, child: Transform.scale(scale: 1.06, child: SgFace(card: c, board: widget.board, compact: true))),
+        ),
         childWhenDragging: Opacity(opacity: 0.35, child: SgFace(card: c, board: widget.board, compact: true)),
         child: GestureDetector(
           onTap: () => widget.multi ? widget.onSelect?.call(c) : widget.onOpen(c),
@@ -477,7 +693,7 @@ class _SgFlipState extends State<SgFlip> with SingleTickerProviderStateMixin {
             message: _back ? 'Flip back' : 'Hidden fields',
             child: IconButton(
               onPressed: _toggle,
-              icon: Icon(_back ? Icons.flip_to_front_rounded : Icons.flip_rounded, size: 16, color: const Color(0xFF5C564E)),
+              icon: Icon(_back ? Icons.flip_to_front_rounded : Icons.flip_rounded, size: 16, color: const Color(0xFF5C6570)),
             ),
           ),
         ),
@@ -612,13 +828,13 @@ class _SgNotebookState extends State<SgNotebook> {
         for (final p in (c.pages.isEmpty ? [c.description.isEmpty ? c.title : c.description] : c.pages)) (c, p),
     ];
     if (sheets.isEmpty) {
-      return Center(child: Text('No notebook pages yet', style: appFont(color: Colors.white70, fontSize: 13)));
+      return Image.asset('assets/smartgen/paper.jpg', fit: BoxFit.cover);
     }
     final title = sheets[_index.clamp(0, sheets.length - 1)].$1.title;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(title, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+        Text(title, textAlign: TextAlign.center, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
         const SizedBox(height: 8),
         Expanded(
           child: Stack(children: [
@@ -675,22 +891,35 @@ class SgAlbum extends StatelessWidget {
   final void Function(SgCard) onOpen;
   @override
   Widget build(BuildContext context) {
-    final cards = store.board!.cards.where((c) => c.files.isNotEmpty).toList();
-    return GridView.count(
-      crossAxisCount: 2,
-      padding: const EdgeInsets.all(8),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      children: [
-        for (final c in cards)
-          GestureDetector(
-            onTap: () => onOpen(c),
+    final cards = [for (final c in store.board!.cards) if (_firstImage(c) != null) c];
+    return ColoredBox(
+      color: const Color(0xFF12141A),
+      child: SgFreePlane(
+        store: store,
+        cards: cards,
+        title: 'Gallery',
+        titleIcon: Icons.photo_library_outlined,
+        onOpen: onOpen,
+        slotsFor: (plane, cs) => SgFreeLayouts.grid2(plane, cs.length),
+        tileBuilder: (context, c, i, tile) {
+          final img = _firstImage(c)!;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(10),
             child: Stack(fit: StackFit.expand, children: [
-              ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(_bytes(c.files.first.dataUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: Color(c.color)))),
-              Align(alignment: Alignment.bottomCenter, child: Container(color: const Color(0x88000000), padding: const EdgeInsets.all(4), child: Text(c.title, style: appFont(fontSize: 11, color: Colors.white)))),
+              Image.memory(_bytes(img.dataUrl), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => ColoredBox(color: Color(c.color | 0xFF000000))),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  width: double.infinity,
+                  color: const Color(0x99000000),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+              ),
             ]),
-          ),
-      ],
+          );
+        },
+      ),
     );
   }
 }
@@ -699,26 +928,50 @@ class SgStory extends StatelessWidget {
   const SgStory({super.key, required this.store, required this.onOpen});
   final SgStore store;
   final void Function(SgCard) onOpen;
+  /// Kept for tests / peek references.
+  static const double frameFraction = 0.85;
   @override
   Widget build(BuildContext context) {
     final cards = store.board!.cards;
-    return sgScroll(
-      axis: Axis.horizontal,
-      child: Row(children: [
-        for (var i = 0; i < cards.length; i++)
-          GestureDetector(
-            onTap: () => onOpen(cards[i]),
-            child: Container(
-              width: 120,
-              margin: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: const Color(0x22FFFFFF), borderRadius: BorderRadius.circular(8)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Container(height: 8, decoration: BoxDecoration(color: Color(cards[i].color), borderRadius: const BorderRadius.vertical(top: Radius.circular(8)))),
-                Padding(padding: const EdgeInsets.all(8), child: Text('${i + 1}. ${cards[i].title}', style: appFont(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
-              ]),
-            ),
-          ),
-      ]),
+    return ColoredBox(
+      color: const Color(0xFF0E1016),
+      child: SgFreePlane(
+        store: store,
+        cards: cards,
+        title: 'Storyboard',
+        titleIcon: Icons.movie_filter_rounded,
+        onOpen: onOpen,
+        slotsFor: (plane, cs) => SgFreeLayouts.storyRow(plane, cs.length, frac: frameFraction),
+        tileBuilder: (context, c, i, tile) {
+          return DecoratedBox(
+            decoration: BoxDecoration(color: const Color(0xCC2A2D35), borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                height: 32,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: Color(c.color | 0xFF000000),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+                ),
+                child: Text('Frame ${i + 1}', textAlign: TextAlign.center, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(c.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white)),
+                    const SizedBox(height: 10),
+                    Text(c.description.isEmpty ? 'Beat notes…' : c.description, maxLines: 8, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 13, color: Colors.white70)),
+                    const Spacer(),
+                    Text('SHOT ${i + 1}', style: appFont(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0x99FFFFFF), letterSpacing: 1.4)),
+                  ]),
+                ),
+              ),
+            ]),
+          );
+        },
+      ),
     );
   }
 }
@@ -730,16 +983,53 @@ class SgVision extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cards = store.board!.cards;
-    return sgScroll(
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < cards.length; i++)
-            GestureDetector(
-              onTap: () => onOpen(cards[i]),
-              child: SizedBox(width: i.isEven ? 140 : 100, height: i.isEven ? 120 : 78, child: SgFace(card: cards[i], board: store.board!, compact: true)),
-            ),
-        ]),
+    return ColoredBox(
+      color: const Color(0xFF141018),
+      child: SgFreePlane(
+        store: store,
+        cards: cards,
+        title: 'Vision board',
+        titleIcon: Icons.auto_awesome_mosaic_rounded,
+        titleIconColor: const Color(0xFFFFD56A),
+        onOpen: onOpen,
+        slotsFor: (plane, cs) => SgFreeLayouts.masonry(plane, cs.length),
+        tileBuilder: (context, c, i, tile) {
+          final img = _firstImage(c);
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Stack(fit: StackFit.expand, children: [
+              if (img != null)
+                Image.memory(_bytes(img.dataUrl), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => ColoredBox(color: Color(c.color | 0xFF000000)))
+              else
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(c.color | 0xFF000000), Color.lerp(Color(c.color | 0xFF000000), Colors.black, 0.45)!],
+                    ),
+                  ),
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x22000000), Color(0xAA000000)],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(height: 4, width: 28, decoration: BoxDecoration(color: Color(c.color | 0xFF000000), borderRadius: BorderRadius.circular(2))),
+                  const Spacer(),
+                  Text(c.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
+                ]),
+              ),
+            ]),
+          );
+        },
       ),
     );
   }
@@ -753,26 +1043,54 @@ class SgSwim extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = store.board!;
     final types = [for (final t in SgType.values) if (b.cards.any((c) => c.type == t)) t];
-    return sgScroll(
-      child: Column(children: [
-        for (final t in types)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t.label, style: appFont(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
-              SizedBox(
-                height: 92,
-                child: sgScroll(
-                  axis: Axis.horizontal,
-                  child: Row(children: [
-                    for (final list in b.orderedLists)
-                      for (final c in b.cardsIn(list.id).where((c) => c.type == t))
-                        GestureDetector(onTap: () => onOpen(c), child: SizedBox(width: 140, child: Padding(padding: const EdgeInsets.only(right: 6), child: SgFace(card: c, board: b, compact: true)))),
-                  ]),
-                ),
-              ),
-            ]),
+    final lanes = types.isEmpty ? SgType.values.take(3).toList() : types;
+    return ColoredBox(
+      color: const Color(0xFF0E1016),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Text('Swimlanes', textAlign: TextAlign.center, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white70)),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+            itemCount: lanes.length,
+            itemBuilder: (_, li) {
+              final t = lanes[li];
+              final cards = [for (final list in b.orderedLists) for (final c in b.cardsIn(list.id)) if (c.type == t) c];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(color: const Color(0x18FFFFFF), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x22FFFFFF))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                    child: Text(t.label, textAlign: TextAlign.center, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                  ),
+                  SizedBox(
+                    height: 148,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                      children: [
+                        for (final c in cards)
+                          GestureDetector(
+                            onTap: () => onOpen(c),
+                            child: Container(
+                              width: 160,
+                              margin: const EdgeInsets.only(right: 8),
+                              child: ClipRect(child: SgFace(card: c, board: b, compact: true)),
+                            ),
+                          ),
+                        if (cards.isEmpty)
+                          Padding(padding: const EdgeInsets.all(12), child: Text('Empty lane', style: appFont(fontSize: 12, color: Colors.white54))),
+                      ],
+                    ),
+                  ),
+                ]),
+              );
+            },
           ),
+        ),
       ]),
     );
   }
@@ -785,28 +1103,44 @@ class SgDesk extends StatelessWidget {
   final Color wood;
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: wood,
-      child: sgScroll(
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final c in store.board!.cards)
-              GestureDetector(
-                onTap: () => onOpen(c),
-                child: Container(
-                  width: 130,
-                  decoration: BoxDecoration(color: const Color(0xFFF6F1E6), borderRadius: BorderRadius.circular(2), border: Border(top: BorderSide(color: Color(c.color), width: 6))),
-                  padding: const EdgeInsets.all(8),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(c.title, style: appFont(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF2C2416))),
-                    if (c.type == SgType.job) Text('${c.company} · ${c.positionTitle}', style: appFont(fontSize: 10, color: const Color(0xFF5A4A38))),
-                  ]),
-                ),
+    final cards = store.board!.cards;
+    return ClipRect(
+      child: Stack(fit: StackFit.expand, children: [
+        CustomPaint(painter: _WoodPainter(tint: wood), child: const SizedBox.expand()),
+        DecoratedBox(decoration: BoxDecoration(border: Border.all(color: const Color(0x33000000)), gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: 0.12), Colors.transparent, Colors.black.withValues(alpha: 0.18)]))),
+        SgFreePlane(
+          store: store,
+          cards: cards,
+          title: 'Portfolio',
+          titleIcon: Icons.desk_rounded,
+          onOpen: onOpen,
+          slotsFor: (plane, cs) => SgFreeLayouts.papers(plane, cs.length),
+          tileBuilder: (context, c, i, tile) {
+            return Container(
+              width: tile.width,
+              constraints: BoxConstraints(minHeight: tile.height * 0.85),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7F1E4),
+                borderRadius: BorderRadius.circular(3),
+                border: Border(top: BorderSide(color: Color(c.color | 0xFF000000), width: 7)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x66000000), blurRadius: 10, offset: Offset(2, 5)),
+                  BoxShadow(color: Color(0x33000000), blurRadius: 2, offset: Offset(0, 1)),
+                ],
               ),
-          ]),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(c.title, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: const Color(0xFF2C2416))),
+                if (c.type == SgType.job) ...[
+                  const SizedBox(height: 6),
+                  Text(c.company, style: appFont(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFF5A4A38))),
+                  Text(c.positionTitle, style: appFont(fontSize: 11, color: const Color(0xFF6A5A48))),
+                ],
+              ]),
+            );
+          },
         ),
-      ),
+      ]),
     );
   }
 }
@@ -835,46 +1169,229 @@ class SgPlaces extends StatelessWidget {
       tiles.add(GestureDetector(
         onTap: card == null ? null : () => onOpen(card),
         child: Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(color: card == null ? const Color(0x22000000) : const Color(0xFF3F4A9A), borderRadius: BorderRadius.circular(4)),
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: card == null ? const Color(0x22101828) : const Color(0xFF3F6AA0),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: card == null ? const Color(0x2239A0D0) : const Color(0x88FFFFFF)),
+          ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 9, fontWeight: FontWeight.w700, color: Colors.white)),
             if (!world) Text(extra[name] ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 8, color: const Color(0xCCFFFFFF))),
+            if (card != null) Text(card.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 8, color: const Color(0xFFFFD56A))),
           ]),
         ),
       ));
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsets.all(8),
-        child: Text(world ? '$hit / ${names.length} countries mapped' : '$hit / 50 states mapped', style: appFont(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
-      ),
-      Expanded(child: GridView.count(crossAxisCount: 3, padding: const EdgeInsets.all(6), mainAxisSpacing: 4, crossAxisSpacing: 4, childAspectRatio: 2.1, children: tiles)),
+    return Stack(fit: StackFit.expand, children: [
+      CustomPaint(painter: _MapOceanPainter()),
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Text(world ? 'World map · $hit / ${names.length} mapped' : 'US map · $hit / 50 states', style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+        ),
+        Expanded(child: GridView.count(crossAxisCount: world ? 3 : 3, padding: const EdgeInsets.fromLTRB(8, 0, 8, 10), mainAxisSpacing: 5, crossAxisSpacing: 5, childAspectRatio: world ? 1.7 : 1.9, children: tiles)),
+      ]),
     ]);
   }
 }
 
-class SgFiles extends StatelessWidget {
+class SgFiles extends StatefulWidget {
   const SgFiles({super.key, required this.store, required this.onOpen});
   final SgStore store;
   final void Function(SgCard) onOpen;
   @override
+  State<SgFiles> createState() => _SgFilesState();
+}
+
+class _SgFilesState extends State<SgFiles> {
+  String _sort = 'type'; // name | type
+  int _sel = 0;
+
+  static String _cat(SgFile f) {
+    final n = f.name.toLowerCase();
+    if (n.endsWith('.png') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.webp') || n.endsWith('.gif') || f.dataUrl.startsWith('data:image')) return 'IMAGE';
+    if (n.endsWith('.mp4') || n.endsWith('.webm') || n.endsWith('.mov') || f.dataUrl.startsWith('data:video')) return 'VIDEO';
+    if (n.endsWith('.pdf') || f.dataUrl.startsWith('data:application/pdf')) return 'PDF';
+    return 'FILE';
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final files = [for (final c in store.board!.cards) ...c.files];
-    return sgScroll(
-      child: Column(children: [
-        for (final f in files)
-          ListTile(
-            dense: true,
-            leading: const Icon(Icons.insert_drive_file_outlined, color: Colors.white),
-            title: Text(f.name, style: appFont(fontSize: 13, color: Colors.white)),
-            subtitle: Text(store.byId(f.cardId)?.title ?? '', style: appFont(fontSize: 11, color: Colors.white70)),
-            onTap: () {
-              final c = store.byId(f.cardId);
-              if (c != null) onOpen(c);
-            },
+    final pairs = <(SgFile, SgCard)>[
+      for (final c in widget.store.board!.cards)
+        for (final f in c.files) (f, c),
+    ];
+    if (_sort == 'name') {
+      pairs.sort((a, b) => a.$1.name.toLowerCase().compareTo(b.$1.name.toLowerCase()));
+    } else {
+      pairs.sort((a, b) {
+        final ca = _cat(a.$1).compareTo(_cat(b.$1));
+        if (ca != 0) return ca;
+        return a.$1.name.toLowerCase().compareTo(b.$1.name.toLowerCase());
+      });
+    }
+    if (_sel >= pairs.length) _sel = 0;
+    final selected = pairs.isEmpty ? null : pairs[_sel];
+
+    return ColoredBox(
+      color: const Color(0xFF12141A),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: SizedBox(
+            height: 36,
+            child: Stack(alignment: Alignment.center, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.folder_open_rounded, size: 16, color: Color(0xFFFFD56A)),
+                const SizedBox(width: 6),
+                Text('Folder', textAlign: TextAlign.center, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white70)),
+              ]),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _sortChip('type', 'Type'),
+                  const SizedBox(width: 4),
+                  _sortChip('name', 'Name'),
+                  const SizedBox(width: 8),
+                  Text('${pairs.length}', style: appFont(fontSize: 12, color: Colors.white54)),
+                ]),
+              ),
+            ]),
           ),
-        if (files.isEmpty) Text('No files yet', style: appFont(color: Colors.white70)),
+        ),
+        Expanded(
+          child: pairs.isEmpty
+              ? Center(child: Text('No files yet', style: appFont(color: Colors.white70)))
+              : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(
+                    width: 92,
+                    child: ScrollConfiguration(
+                      behavior: const SgScroll(),
+                      child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(8, 4, 4, 12),
+                        itemCount: pairs.length,
+                        itemBuilder: (_, i) {
+                          final (f, _) = pairs[i];
+                          final on = i == _sel;
+                          final showHead = _sort == 'type' && (i == 0 || _cat(pairs[i - 1].$1) != _cat(f));
+                          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            if (showHead)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(2, 8, 2, 4),
+                                child: Text(_cat(f), style: appFont(fontSize: 9, fontWeight: FontWeight.w700, color: const Color(0x99FFFFFF), letterSpacing: 0.8)),
+                              ),
+                            GestureDetector(
+                              onTap: () => setState(() => _sel = i),
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: on ? const Color(0x33FFFFFF) : const Color(0x14FFFFFF),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: on ? const Color(0x88FFFFFF) : const Color(0x22FFFFFF)),
+                                ),
+                                child: Column(children: [
+                                  SizedBox(height: 56, width: double.infinity, child: _thumb(f)),
+                                  const SizedBox(height: 4),
+                                  Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 9, color: Colors.white70)),
+                                ]),
+                              ),
+                            ),
+                          ]);
+                        },
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 4, 10, 12),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: const Color(0x18FFFFFF), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x22FFFFFF))),
+                        child: selected == null
+                            ? const SizedBox.shrink()
+                            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                Expanded(child: Padding(padding: const EdgeInsets.all(12), child: _stage(selected.$1))),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                                  child: Row(children: [
+                                    Expanded(
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        Text(selected.$1.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                                        Text('From ${selected.$2.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: appFont(fontSize: 11, color: Colors.white54)),
+                                      ]),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => widget.onOpen(selected.$2),
+                                      child: Text('Open card', style: appFont(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFFFFD56A))),
+                                    ),
+                                  ]),
+                                ),
+                              ]),
+                      ),
+                    ),
+                  ),
+                ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _sortChip(String key, String label) {
+    final on = _sort == key;
+    return GestureDetector(
+      onTap: () => setState(() => _sort = key),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: on ? const Color(0x44FFFFFF) : const Color(0x14FFFFFF),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: on ? const Color(0x88FFFFFF) : const Color(0x33FFFFFF)),
+        ),
+        child: Text(label, style: appFont(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
+      ),
+    );
+  }
+
+  Widget _thumb(SgFile f) {
+    if (_isImageFile(f)) {
+      try {
+        return ClipRRect(borderRadius: BorderRadius.circular(4), child: Image.memory(_bytes(f.dataUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0x33FFFFFF), child: Icon(Icons.image_outlined, color: Colors.white54, size: 18))));
+      } catch (_) {}
+    }
+    final cat = _cat(f);
+    final icon = switch (cat) {
+      'VIDEO' => Icons.videocam_outlined,
+      'PDF' => Icons.picture_as_pdf_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
+    return ColoredBox(color: const Color(0x22FFFFFF), child: Icon(icon, color: Colors.white70, size: 22));
+  }
+
+  Widget _stage(SgFile f) {
+    if (_isImageFile(f)) {
+      try {
+        return ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(_bytes(f.dataUrl), fit: BoxFit.contain, errorBuilder: (_, __, ___) => _fallbackStage(f)));
+      } catch (_) {
+        return _fallbackStage(f);
+      }
+    }
+    return _fallbackStage(f);
+  }
+
+  Widget _fallbackStage(SgFile f) {
+    final cat = _cat(f);
+    final icon = switch (cat) {
+      'VIDEO' => Icons.play_circle_outline,
+      'PDF' => Icons.picture_as_pdf_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
+    return Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 56, color: Colors.white54),
+        const SizedBox(height: 10),
+        Text(f.name, textAlign: TextAlign.center, style: appFont(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white70)),
+        Text(cat, style: appFont(fontSize: 11, color: Colors.white38)),
       ]),
     );
   }
@@ -887,19 +1404,30 @@ class SgCork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cards = store.board!.cards;
-    return Container(
-      color: const Color(0xFFC4A574),
-      child: sgScroll(
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            for (var i = 0; i < cards.length; i++)
-              GestureDetector(
-                onTap: () => onOpen(cards[i]),
-                child: Transform.rotate(angle: i.isEven ? -0.04 : 0.05, child: SizedBox(width: 120, child: SgFace(card: cards[i], board: store.board!, compact: true))),
+    return ClipRect(
+      child: SgFreePlane(
+        store: store,
+        cards: cards,
+        title: 'Corkboard',
+        titleIcon: Icons.push_pin_outlined,
+        onOpen: onOpen,
+        background: CustomPaint(painter: _CorkPainter(), child: const SizedBox.expand()),
+        slotsFor: (plane, cs) => SgFreeLayouts.papers(plane, cs.length, tileW: 132, tileH: 100, gapX: 14, gapY: 18),
+        tileBuilder: (context, c, i, tile) {
+          return Stack(clipBehavior: Clip.none, children: [
+            Container(
+              width: tile.width,
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF8E7),
+                borderRadius: BorderRadius.circular(2),
+                boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(1, 3))],
               ),
-          ]),
-        ),
+              child: Text(c.title, style: appFont(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF2C2416))),
+            ),
+            Positioned(top: -4, left: tile.width / 2 - 7, child: Container(width: 14, height: 14, decoration: const BoxDecoration(color: Color(0xFFC0392B), shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x66000000), blurRadius: 2)]))),
+          ]);
+        },
       ),
     );
   }
@@ -1013,50 +1541,293 @@ class SgSlate extends StatelessWidget {
   }
 }
 
-class SgCanvasBoard extends StatelessWidget {
-  const SgCanvasBoard({super.key, required this.store, required this.onOpen});
+class SgCanvasBoard extends StatefulWidget {
+  const SgCanvasBoard({super.key, required this.store, required this.onOpen, this.onOpenBoard});
   final SgStore store;
   final void Function(SgCard) onOpen;
+  final void Function(SgBoard)? onOpenBoard;
+  @override
+  State<SgCanvasBoard> createState() => _SgCanvasBoardState();
+}
+
+class _SgCanvasBoardState extends State<SgCanvasBoard> {
+  bool _pickBg = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ThemeCatalog.instance.addListener(_onThemes);
+    if (Uri.base.queryParameters['pickbg'] == '1') {
+      _pickBg = true;
+    }
+  }
+
+  void _onThemes() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    ThemeCatalog.instance.removeListener(_onThemes);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final store = widget.store;
     final b = store.board!;
-    if (b.canvases.isEmpty) return const SizedBox.shrink();
+    if (b.canvases.isEmpty) {
+      return ColoredBox(
+        color: const Color(0xFF12141A),
+        child: Image.asset('assets/smartgen/desk.jpg', fit: BoxFit.cover),
+      );
+    }
     final canvas = b.canvases[b.canvasIndex.clamp(0, b.canvases.length - 1)];
+    // A canvas added from the add menu as a type (Notebook, Gallery...)
+    // draws as that object; Glass is the free canvas below.
+    final typed = sgCanvasTypeSurface(canvas.kind);
+    if (typed != null) {
+      return SgSurfaceView.typeView(typed, store, widget.onOpen) ?? const SizedBox.shrink();
+    }
     final cards = b.cards.where((c) => c.canvasId.isEmpty || c.canvasId == canvas.id).take(8).toList();
-    return GestureDetector(
-      onHorizontalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v < -200 && b.canvasIndex < b.canvases.length - 1) {
-          store.touch(() => b.canvasIndex++);
-        } else if (v > 200 && b.canvasIndex > 0) {
-          store.touch(() => b.canvasIndex--);
-        }
-      },
-      child: Container(
-        color: Color(canvas.color).withValues(alpha: 0.35),
-        child: Stack(children: [
-          for (var i = 0; i < cards.length; i++)
-            Positioned(
-              left: cards[i].dx,
-              top: cards[i].dy + (i == 0 ? 0 : 0),
-              child: GestureDetector(
-                onTap: () => onOpen(cards[i]),
-                onPanUpdate: (d) => store.touch(() {
-                  cards[i].canvasId = canvas.id;
-                  cards[i].dx = (cards[i].dx + d.delta.dx).clamp(0, 180);
-                  cards[i].dy = (cards[i].dy + d.delta.dy).clamp(0, 280);
-                }),
-                child: SizedBox(width: 120, child: SgFace(card: cards[i], board: b, compact: true)),
+    final boardTiles = [
+      for (final ob in store.boards)
+        if (ob.id != b.id && ob.hostCanvasId == canvas.id) ob,
+    ];
+    WallpaperTheme? theme;
+    Color? tintBg;
+    final bgId = canvas.backgroundThemeId;
+    if (bgId.startsWith('tint:')) {
+      final hex = int.tryParse(bgId.substring(5), radix: 16);
+      if (hex != null) tintBg = Color(0xFF000000 | hex);
+    } else if (bgId.isNotEmpty) {
+      theme = ThemeCatalog.instance.bySlug(bgId);
+    }
+    // Drop empty/broken posters; prefer scene stills; de-dupe by asset URL so
+    // jpg+mp4 twins of the same scene do not repeat in the strip.
+    final themes = _canvasPickerThemes();
+    // Dense dark-navy base (default SgCanvas.color 0xFF1A2838) so the grid
+    // never reads as bright Trello blue. Low-alpha tint wash keeps navy dark.
+    final navy = const Color(0xFF1A2838);
+    final baseFill = tintBg ?? (theme != null ? navy : Color(canvas.color));
+    // No parent horizontal-drag arena: it steals card pans / throws.
+    // Canvas switching stays on the numbered chips (and optional swipe on chips).
+    return SizedBox.expand(
+      child: Stack(fit: StackFit.expand, children: [
+        // Opaque navy pedestal — Positioned.fill so the grid never leaves a
+        // frost strip at the pane floor.
+        Positioned.fill(
+          child: ColoredBox(color: Color.alphaBlend(baseFill.withValues(alpha: 0.96), const Color(0xFF0E141C))),
+        ),
+        Positioned.fill(
+          child: theme != null && theme.posterUrl.isNotEmpty && _canvasPosterUsable(theme)
+              ? Opacity(
+                  opacity: 0.55,
+                  child: ThemePosterImage(theme: theme, fullBleed: true, fit: BoxFit.cover),
+                )
+              : ColoredBox(
+                  // Soft wash only — 0.28 keeps default navy dark (not #2F6FED).
+                  color: (tintBg ?? Color(canvas.color)).withValues(alpha: tintBg != null ? 0.70 : 0.28),
+                ),
+        ),
+        const Positioned.fill(child: CustomPaint(painter: _CanvasGridPainter())),
+        Positioned.fill(
+          child: SgFreePlane(
+          store: store,
+          cards: cards,
+          boards: boardTiles,
+          title: canvas.name,
+          titleIcon: Icons.dashboard_customize_outlined,
+          onOpen: widget.onOpen,
+          onOpenBoard: widget.onOpenBoard ?? (ob) {
+            store.openBoard(ob.id);
+          },
+          trailing: IconButton(
+            key: const ValueKey('sg-canvas-bg'),
+            tooltip: 'Background',
+            iconSize: 20,
+            color: Colors.white70,
+            onPressed: () => setState(() => _pickBg = !_pickBg),
+            icon: const Icon(Icons.wallpaper_rounded),
+          ),
+          slotsFor: (plane, cs) => SgFreeLayouts.canvasGrid(plane, cs.length),
+          tileBuilder: (context, c, i, tile) {
+            return SizedBox(width: tile.width, child: SgFace(card: c, board: b, compact: true));
+          },
+          showSnapToggle: false,
+        ),
+        ),
+        if (_pickBg) ...[
+          // Conventional dismiss: tap outside the sheet.
+          Positioned.fill(
+            child: GestureDetector(
+              key: const ValueKey('sg-bg-picker-scrim'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _pickBg = false),
+              child: const ColoredBox(color: Color(0x33000000)),
+            ),
+          ),
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 8,
+            child: GestureDetector(
+              // Absorb taps / drag-down so the scrim does not steal them.
+              onTap: () {},
+              onVerticalDragEnd: (d) {
+                if ((d.primaryVelocity ?? 0) > 240) setState(() => _pickBg = false);
+              },
+              child: Material(
+                key: const ValueKey('sg-bg-picker'),
+                color: const Color(0xEE1A1C22),
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Background', textAlign: TextAlign.center, style: appFont(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 64,
+                        child: ScrollConfiguration(
+                          behavior: const SgScroll(),
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              for (final entry in [
+                                for (final t in themes.take(8)) (t.id, t),
+                                ('tint:1A2838', null),
+                                ('tint:3D7A6A', null),
+                                ('tint:8B5E3C', null),
+                                ('tint:2A1830', null),
+                                ('tint:12141A', null),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      store.setCanvasBackground(canvas.id, entry.$1);
+                                      setState(() => _pickBg = false);
+                                    },
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: SizedBox(
+                                        width: 72,
+                                        height: 64,
+                                        child: Stack(fit: StackFit.expand, children: [
+                                          if (entry.$2 != null && _canvasPosterUsable(entry.$2!))
+                                            ThemePosterImage(theme: entry.$2!, fit: BoxFit.cover)
+                                          else if (entry.$1.startsWith('tint:'))
+                                            ColoredBox(color: Color(int.parse(entry.$1.substring(5), radix: 16) | 0xFF000000))
+                                          else
+                                            ColoredBox(color: Color(canvas.color)),
+                                          if (canvas.backgroundThemeId == entry.$1)
+                                            const Align(
+                                              alignment: Alignment.center,
+                                              child: Icon(Icons.check_circle, color: Color(0xFFFFD56A), size: 22),
+                                            ),
+                                        ]),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-        ]),
-      ),
+          ),
+        ],
+    ]),
     );
   }
 }
 
+List<WallpaperTheme> _canvasPickerThemes() {
+  final out = <WallpaperTheme>[];
+  final seen = <String>{};
+  final ranked = [
+    for (final t in ThemeCatalog.instance.allThemes)
+      if (_canvasPosterUsable(t)) t,
+  ]..sort((a, b) {
+      int score(WallpaperTheme t) {
+        final n = t.name.toLowerCase();
+        const prefer = ['neon', 'alley', 'rain', 'city', 'street', 'boardwalk', 'ocean', 'lake', 'cabin'];
+        for (var i = 0; i < prefer.length; i++) {
+          if (n.contains(prefer[i])) return i;
+        }
+        // Prefer stills over live loops of the same scene.
+        return prefer.length + (t.isLive ? 1 : 0);
+      }
+      final c = score(a).compareTo(score(b));
+      return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+  for (final t in ranked) {
+    final key = _canvasPosterDedupeKey(t);
+    if (!seen.add(key)) continue;
+    out.add(t);
+  }
+  return out;
+}
+
+/// Basename of the poster / source file without extension — jpg+mp4 twins collapse.
+String _canvasPosterDedupeKey(WallpaperTheme t) {
+  var s = t.posterUrl.trim();
+  if (s.isEmpty) s = t.id;
+  try {
+    s = Uri.decodeComponent(s.split('?').first);
+  } catch (_) {}
+  s = s.toLowerCase();
+  final slash = s.lastIndexOf('/');
+  if (slash >= 0) s = s.substring(slash + 1);
+  s = s.replaceAll(RegExp(r'\.(jpe?g|png|webp|mp4|webm)$'), '');
+  s = s.replaceAll(RegExp(r'_?\d{3,4}x\d{3,4}$'), '');
+  // id form r2-<path>
+  if (s.startsWith('r2-')) s = s.substring(3);
+  return s;
+}
+
+bool _canvasPosterUsable(WallpaperTheme t) {
+  final url = t.posterUrl.trim();
+  if (url.isEmpty) return false;
+  if (t.id == 'starbridge') return false;
+  final n = t.name.toLowerCase();
+  final id = t.id.toLowerCase();
+  final blob = '$n $id $url'.toLowerCase();
+  // Broken / near-white speck posters — never lead the Background strip.
+  if (blob.contains('white network') || blob.contains('white%20network')) return false;
+  if (blob.contains('white noise') || n == 'white' || id == 'white') return false;
+  if (n.contains('abstract background') || blob.contains('abstract_background')) return false;
+  if (n.contains('animation blurred')) return false;
+  return true;
+}
+
+class _CanvasGridPainter extends CustomPainter {
+  const _CanvasGridPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = const Color(0x14FFFFFF)
+      ..strokeWidth = 1;
+    for (var x = 0.0; x < size.width; x += 24) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), p);
+    }
+    for (var y = 0.0; y < size.height; y += 24) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter old) => false;
+}
+
 class SgSurfaceView extends StatelessWidget {
-  const SgSurfaceView({super.key, required this.store, required this.onOpen, this.multi = false, this.selected = const {}, this.onSelect, this.forceFlip = false, this.kanbanPage = 0});
+  const SgSurfaceView({super.key, required this.store, required this.onOpen, this.multi = false, this.selected = const {}, this.onSelect, this.forceFlip = false, this.kanbanPage = 0, this.forceHotListId, this.liftCardId});
   final SgStore store;
   final void Function(SgCard) onOpen;
   final bool multi;
@@ -1064,6 +1835,22 @@ class SgSurfaceView extends StatelessWidget {
   final void Function(SgCard)? onSelect;
   final bool forceFlip;
   final double kanbanPage;
+  final String? forceHotListId;
+  final String? liftCardId;
+
+  /// The view a canvas of type [s] draws on the board.
+  static Widget? typeView(SgSurface s, SgStore store, void Function(SgCard) onOpen) => switch (s) {
+        SgSurface.notebook => SgNotebook(store: store, onOpen: onOpen),
+        SgSurface.album => SgAlbum(store: store, onOpen: onOpen),
+        SgSurface.storyboard => SgStory(store: store, onOpen: onOpen),
+        SgSurface.vision => SgVision(store: store, onOpen: onOpen),
+        SgSurface.swimlane => SgSwim(store: store, onOpen: onOpen),
+        SgSurface.portfolio => SgDesk(store: store, onOpen: onOpen, wood: const Color(0xFF8B5E3C)),
+        SgSurface.usMap => SgPlaces(store: store, onOpen: onOpen, world: false),
+        SgSurface.worldMap => SgPlaces(store: store, onOpen: onOpen, world: true),
+        SgSurface.files => SgFiles(store: store, onOpen: onOpen),
+        _ => null,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -1073,7 +1860,7 @@ class SgSurfaceView extends StatelessWidget {
     }
     final s = store.board!.surface;
     return switch (s) {
-      SgSurface.kanban => SgKanban(store: store, onOpen: onOpen, multi: multi, selected: selected, onSelect: onSelect, initialPage: kanbanPage),
+      SgSurface.kanban => SgKanban(store: store, onOpen: onOpen, multi: multi, selected: selected, onSelect: onSelect, initialPage: kanbanPage, forceHotListId: forceHotListId, liftCardId: liftCardId),
       SgSurface.calendar => SgCalendar(store: store, onOpen: onOpen),
       SgSurface.notebook => SgNotebook(store: store, onOpen: onOpen),
       SgSurface.album => SgAlbum(store: store, onOpen: onOpen),
@@ -1089,8 +1876,19 @@ class SgSurfaceView extends StatelessWidget {
       SgSurface.ledger => SgLedger(store: store, onOpen: onOpen),
       SgSurface.binder => SgBinder(store: store, onOpen: onOpen),
       SgSurface.slate => SgSlate(store: store, onOpen: onOpen),
-      SgSurface.whiteboard => Container(color: const Color(0xFFF7F7F4), child: SgKanban(store: store, onOpen: onOpen)),
-      SgSurface.canvas => SgCanvasBoard(store: store, onOpen: onOpen),
+      SgSurface.whiteboard => Stack(fit: StackFit.expand, children: [
+        const ColoredBox(color: Color(0xFFF4F5F2)),
+        Positioned(left: 0, right: 0, top: 0, child: Container(height: 28, color: const Color(0xFFE4E6E0), child: Row(children: [
+          const SizedBox(width: 10),
+          for (final c in [0xFFE74C3C, 0xFF2ECC71, 0xFF3498DB, 0xFF2C3E50])
+            Container(width: 14, height: 14, margin: const EdgeInsets.only(right: 6), decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle)),
+          const Spacer(),
+          Text('Whiteboard', style: appFont(fontSize: 11, color: Color(0xFF5A5A5A))),
+          const SizedBox(width: 10),
+        ]))),
+        Padding(padding: const EdgeInsets.only(top: 28), child: SgKanban(store: store, onOpen: onOpen)),
+      ]),
+      SgSurface.canvas => SgCanvasBoard(store: store, onOpen: onOpen, onOpenBoard: (ob) { store.openBoard(ob.id); }),
     };
   }
 }

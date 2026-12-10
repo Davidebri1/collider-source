@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:collider_flutter/core/vision/category_nav.dart';
+import 'package:mavis/core/vision/category_nav.dart';
 void main() {
   testWidgets('nav', (t) async {
     final g = CategoryTaxonomy.build([['city','night'],['ocean'],['live wallpaper']]);

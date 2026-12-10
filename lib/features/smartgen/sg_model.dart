@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'dart:ui' show Offset;
 
-import '../../core/files/file_blobs.dart';
+import '../../core/api/media_gen.dart';
+import '../../core/account_sync/account_sync.dart';
 
 /// Smart Gen data, ported from the trello-clone schema (Board, List, Card,
 /// Label, guests, stars, background) plus the binding ledger (card types,
@@ -35,8 +37,48 @@ enum SgSurface {
 /// David's clone `FieldTypeEnum` / `FIELD_TYPES`.
 enum SgFieldKind { text, textarea, richtext, number, date, datetime, checkbox, select, multi, person, url, file }
 
-/// David's clone `BoardKindEnum`.
-enum SgBoardKind { notebook, portfolio, corkboard, clipboard, ledger, desk, binder, slate }
+/// Board = the background work area (Smart Gen spec, "Kanban Boards: Default Types").
+/// Notebook, Portfolio, Folder… are canvas types that sit on a board, so they are not board kinds.
+enum SgBoardKind {
+  kanban,
+  calendar,
+  whiteboard,
+  whiteboardLanes,
+  whiteboardPlain,
+  longBench,
+  workbench,
+  desk,
+  table,
+  roundTable,
+  nightStand,
+  longTable,
+  coffeeTable,
+  charts,
+}
+
+extension SgBoardKindX on SgBoardKind {
+  String get label => switch (this) {
+        SgBoardKind.kanban => 'Kanban Board with Swim lanes',
+        SgBoardKind.calendar => 'Calendar',
+        SgBoardKind.whiteboard => 'Whiteboard empty',
+        SgBoardKind.whiteboardLanes => 'Whiteboard with swim lanes',
+        SgBoardKind.whiteboardPlain => 'White board without swim lanes',
+        SgBoardKind.longBench => 'Long wood bench',
+        SgBoardKind.charts => 'Various Different Charts and diagrams',
+        SgBoardKind.workbench => 'Workbench',
+        SgBoardKind.desk => 'Desk',
+        SgBoardKind.table => 'Table',
+        SgBoardKind.roundTable => 'Wood round table',
+        SgBoardKind.nightStand => 'Wood Night Stand',
+        SgBoardKind.longTable => 'Wood Long Table',
+        SgBoardKind.coffeeTable => 'Wood Coffee Table',
+      };
+
+  /// Older saves used canvas-type names as board kinds; read them as the nearest board.
+  static SgBoardKind parse(Object? name) =>
+      SgBoardKind.values.asNameMap()[name] ??
+      switch (name) { 'corkboard' || 'slate' => SgBoardKind.whiteboard, _ => SgBoardKind.desk };
+}
 
 /// David's clone `HoldKindEnum`.
 enum SgHoldKind { tray, shelf, table, wall, spread, rack }
@@ -61,7 +103,7 @@ extension SgTypeX on SgType {
         SgType.task => 'Task',
         SgType.reminder => 'Reminder',
         SgType.project => 'Project',
-        SgType.journal => 'Journal Entry',
+        SgType.journal => 'Journal entry',
         SgType.note => 'Note',
         SgType.listItem => 'List',
         SgType.feature => 'Feature',
@@ -92,14 +134,14 @@ extension SgSurfaceX on SgSurface {
         SgSurface.kanban => 'Kanban',
         SgSurface.calendar => 'Calendar',
         SgSurface.notebook => 'Notebook',
-        SgSurface.album => 'Photo Album',
+        SgSurface.album => 'Gallery',
         SgSurface.storyboard => 'Storyboard',
-        SgSurface.vision => 'Vision Board',
+        SgSurface.vision => 'Vision board',
         SgSurface.swimlane => 'Swimlane',
-        SgSurface.portfolio => 'Portfolio Desk',
-        SgSurface.usMap => 'US Map',
-        SgSurface.worldMap => 'World Map',
-        SgSurface.files => 'Files',
+        SgSurface.portfolio => 'Portfolio',
+        SgSurface.usMap => 'US map',
+        SgSurface.worldMap => 'World map',
+        SgSurface.files => 'Folder',
         SgSurface.corkboard => 'Corkboard',
         SgSurface.clipboard => 'Clipboard',
         SgSurface.ledger => 'Ledger',
@@ -109,6 +151,40 @@ extension SgSurfaceX on SgSurface {
         SgSurface.whiteboard => 'Whiteboard',
         SgSurface.canvas => 'Canvas',
       };
+}
+
+/// Smart Gen spec (summary.txt, "Smart Canvas"): canvases are objects added
+/// onto a board from its add menu (a visual library with labels and a
+/// search field). These are the canvas types the app draws, by their spec
+/// names; 'Glass' is the plain free canvas. They are not board views.
+const List<(String, SgSurface?)> kSgCanvasTypes = [
+  ('Glass', null),
+  ('Mirror', null),
+  ('Swimlane vertical', SgSurface.swimlane),
+  ('Swimlane horizontal', SgSurface.swimlane),
+  ('Name Photo Description', null),
+  ('Portfolio', SgSurface.portfolio),
+  ('Notebook', SgSurface.notebook),
+  ('Collection', null),
+  ('Folder', SgSurface.files),
+  ('Gallery', SgSurface.album),
+  ('Diary', SgSurface.notebook),
+  ('Journal', SgSurface.notebook),
+  ('Kanban Board widget', SgSurface.kanban),
+  ('Table', null),
+  ('Calendar Widget', SgSurface.calendar),
+  ('Chart', null),
+];
+
+/// Board-view chips. Canvas is not a board view: canvases are objects on the board.
+const Set<SgSurface> kSgBoardViews = {SgSurface.kanban, SgSurface.calendar, SgSurface.whiteboard, SgSurface.desk};
+
+/// The surface a canvas of [kind] draws, or null for a plain Glass canvas.
+SgSurface? sgCanvasTypeSurface(String kind) {
+  for (final t in kSgCanvasTypes) {
+    if (t.$1 == kind) return t.$2;
+  }
+  return null;
 }
 
 extension SgFieldKindX on SgFieldKind {
@@ -288,6 +364,8 @@ class SgCard {
     this.canvasId = '',
     this.dx = 12,
     this.dy = 12,
+    this.fx = -1,
+    this.fy = -1,
   })  : tags = tags ?? [],
         hiddenKeys = hiddenKeys ?? {},
         labelIds = labelIds ?? [],
@@ -332,8 +410,13 @@ class SgCard {
   String canvasId;
   double dx;
   double dy;
+  /// Position on the canvas object, 0–1. Negative means the stage places it.
+  double fx;
+  double fy;
 
   bool get hasHidden => hiddenNotes.isNotEmpty || hiddenKeys.isNotEmpty;
+  bool attrHidden(String key) => hiddenKeys.contains(key);
+
   List<String> get pages => notebook.split('---').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
   bool matchesPlace(String name) {
@@ -376,6 +459,8 @@ class SgCard {
         'canvasId': canvasId,
         'dx': dx,
         'dy': dy,
+        'fx': fx,
+        'fy': fy,
       };
 
   static SgCard fromJson(Map<String, Object?> j) => SgCard(
@@ -413,23 +498,59 @@ class SgCard {
         canvasId: j['canvasId'] as String? ?? '',
         dx: (j['dx'] as num?)?.toDouble() ?? 12,
         dy: (j['dy'] as num?)?.toDouble() ?? 12,
+        fx: (j['fx'] as num?)?.toDouble() ?? -1,
+        fy: (j['fy'] as num?)?.toDouble() ?? -1,
       );
 }
 
 class SgCanvas {
-  SgCanvas({required this.id, required this.name, this.kind = 'Glass', this.color = 0xFF2F6FED, this.hold = SgHoldKind.tray});
+  SgCanvas({
+    required this.id,
+    required this.name,
+    this.kind = 'Glass',
+    this.color = 0xFF1A2838,
+    this.hold = SgHoldKind.tray,
+    this.backgroundThemeId = '',
+    this.x = -1,
+    this.y = -1,
+    this.w = -1,
+    this.h = -1,
+  });
   final String id;
   String name;
   String kind;
   int color;
   SgHoldKind hold;
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'kind': kind, 'color': color, 'hold': hold.name};
+  /// WallpaperTheme.id from ThemeCatalog — empty keeps the tint only.
+  String backgroundThemeId;
+  /// Frame on the board, as fractions of the stage. Negative means automatic.
+  double x;
+  double y;
+  double w;
+  double h;
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'color': color,
+        'hold': hold.name,
+        'backgroundThemeId': backgroundThemeId,
+        'x': x,
+        'y': y,
+        'w': w,
+        'h': h,
+      };
   static SgCanvas fromJson(Map<String, Object?> j) => SgCanvas(
         id: j['id']! as String,
-        name: j['name'] as String? ?? 'Canvas',
+        name: j['name'] as String? ?? 'Glass',
         kind: j['kind'] as String? ?? 'Glass',
-        color: (j['color'] as num?)?.toInt() ?? 0xFF2F6FED,
+        color: (j['color'] as num?)?.toInt() ?? 0xFF1A2838,
         hold: SgHoldKind.values.asNameMap()[j['hold']] ?? SgHoldKind.tray,
+        backgroundThemeId: j['backgroundThemeId'] as String? ?? '',
+        x: (j['x'] as num?)?.toDouble() ?? -1,
+        y: (j['y'] as num?)?.toDouble() ?? -1,
+        w: (j['w'] as num?)?.toDouble() ?? -1,
+        h: (j['h'] as num?)?.toDouble() ?? -1,
       );
 }
 
@@ -438,7 +559,8 @@ class SgBoard {
     required this.id,
     required this.name,
     this.starred = false,
-    this.background = 0x66302824,
+    this.background = 0xFF0079BF,
+    this.openedMs = 0,
     this.surface = SgSurface.kanban,
     this.statusKind = SgStatusKind.dropdown,
     this.autoArrange = false,
@@ -446,7 +568,8 @@ class SgBoard {
     this.autoFilterComplete = false,
     this.inheritColumnStatus = true,
     this.urgentAutoCalendar = true,
-    this.kind = SgBoardKind.notebook,
+    this.snapAlign = false,
+    this.kind = SgBoardKind.desk,
     List<String>? guests,
     List<SgList>? lists,
     List<SgLabel>? labels,
@@ -456,6 +579,9 @@ class SgBoard {
     List<String>? statuses,
     List<String>? typeNames,
     this.canvasIndex = 0,
+    this.hostCanvasId = '',
+    this.dx = 24,
+    this.dy = 24,
   })  : guests = guests ?? [],
         lists = lists ?? [],
         labels = labels ?? [],
@@ -469,6 +595,7 @@ class SgBoard {
   String name;
   bool starred;
   int background;
+  int openedMs;
   SgSurface surface;
   SgStatusKind statusKind;
   bool autoArrange;
@@ -476,6 +603,8 @@ class SgBoard {
   bool autoFilterComplete;
   bool inheritColumnStatus;
   bool urgentAutoCalendar;
+  /// When true, free-plane tiles snap to the tidy grid; default is free place.
+  bool snapAlign;
   SgBoardKind kind;
   final List<String> guests;
   final List<SgList> lists;
@@ -486,6 +615,10 @@ class SgBoard {
   final List<String> statuses;
   final List<String> typeNames;
   int canvasIndex;
+  /// When non-empty, this board appears as a free-drag tile on that canvas.
+  String hostCanvasId;
+  double dx;
+  double dy;
 
   List<SgList> get orderedLists {
     final copy = [...lists]..sort((a, b) => a.position.compareTo(b.position));
@@ -504,11 +637,18 @@ class SgBoard {
     return copy;
   }
 
+  List<SgCard> get visibleCards {
+    if (!autoFilterComplete) return List<SgCard>.from(cards);
+    final last = orderedLists.isEmpty ? '' : orderedLists.last.title;
+    return [for (final c in cards) if (!(c.status == last && last.isNotEmpty)) c];
+  }
+
   Map<String, Object?> toJson() => {
         'id': id,
         'name': name,
         'starred': starred,
         'background': background,
+        'openedMs': openedMs,
         'surface': surface.name,
         'statusKind': statusKind.name,
         'autoArrange': autoArrange,
@@ -516,6 +656,7 @@ class SgBoard {
         'autoFilterComplete': autoFilterComplete,
         'inheritColumnStatus': inheritColumnStatus,
         'urgentAutoCalendar': urgentAutoCalendar,
+        'snapAlign': snapAlign,
         'kind': kind.name,
         'guests': guests,
         'lists': [for (final l in lists) l.toJson()],
@@ -526,13 +667,17 @@ class SgBoard {
         'statuses': statuses,
         'typeNames': typeNames,
         'canvasIndex': canvasIndex,
+        'hostCanvasId': hostCanvasId,
+        'dx': dx,
+        'dy': dy,
       };
 
   static SgBoard fromJson(Map<String, Object?> j) => SgBoard(
         id: j['id']! as String,
         name: j['name'] as String? ?? 'Board',
         starred: j['starred'] == true,
-        background: (j['background'] as num?)?.toInt() ?? 0x66302824,
+        background: (j['background'] as num?)?.toInt() ?? 0xFF0079BF,
+        openedMs: (j['openedMs'] as num?)?.toInt() ?? 0,
         surface: SgSurface.values.asNameMap()[j['surface']] ?? SgSurface.kanban,
         statusKind: SgStatusKind.values.asNameMap()[j['statusKind']] ?? SgStatusKind.dropdown,
         autoArrange: j['autoArrange'] == true,
@@ -540,7 +685,8 @@ class SgBoard {
         autoFilterComplete: j['autoFilterComplete'] == true,
         inheritColumnStatus: j['inheritColumnStatus'] != false,
         urgentAutoCalendar: j['urgentAutoCalendar'] != false,
-        kind: SgBoardKind.values.asNameMap()[j['kind']] ?? SgBoardKind.notebook,
+        snapAlign: j['snapAlign'] == true,
+        kind: SgBoardKindX.parse(j['kind']),
         guests: [for (final g in (j['guests'] as List?) ?? const []) g.toString()],
         lists: [for (final l in (j['lists'] as List?) ?? const []) if (l is Map) SgList.fromJson(l.cast<String, Object?>())],
         labels: [for (final l in (j['labels'] as List?) ?? const []) if (l is Map) SgLabel.fromJson(l.cast<String, Object?>())],
@@ -550,6 +696,9 @@ class SgBoard {
         statuses: [for (final s in (j['statuses'] as List?) ?? const []) s.toString()],
         typeNames: [for (final s in (j['typeNames'] as List?) ?? const []) s.toString()],
         canvasIndex: (j['canvasIndex'] as num?)?.toInt() ?? 0,
+        hostCanvasId: j['hostCanvasId'] as String? ?? '',
+        dx: (j['dx'] as num?)?.toDouble() ?? 24,
+        dy: (j['dy'] as num?)?.toDouble() ?? 24,
       );
 }
 
@@ -562,193 +711,211 @@ class SgMessage {
   static SgMessage fromJson(Map<String, Object?> j) => SgMessage(role: j['role'] as String? ?? 'genie', text: j['text'] as String? ?? '', attachment: j['attachment'] as String? ?? '');
 }
 
-/// Local engine behind [callAiApi]. No provider credentials are configured,
-/// so this never pretends a model answered.
-String callAiApi(String prompt, {required int cards, required int columns}) {
-  return 'callAiApi is wired and was not called. No provider credentials are configured. Local reading of $cards cards across $columns lists: $prompt';
+/// Same AI client Home uses on the live web build when `/api` is absent
+/// ([MediaGen.instance.genie]): MiniMax M3.1 Flash via MiniMax direct, with that client's
+/// own wire chain and keyless floor. No new keys or providers.
+/// Same client Home uses: [MediaGen.instance.chat] for the selected model row
+/// (MiniMax M3 / GLM Flash / …). One model attempt, then one [MediaGen.consensus]
+/// pass (the Smart Gen agent path in media_gen). Avoids spamming the keyless
+/// Pollinations floor that every failed wire falls through to.
+Future<String> homePathGenieChat(List<Map<String, String>> messages) async {
+  // David: Smart Gen Genie = MiniMax M3.1 Flash via MiniMax direct.
+  return MediaGen.instance.genie(messages);
 }
+
+typedef GenieLlm = Future<String> Function(List<Map<String, String>> messages);
+
+const String kGenieSystemPrompt = """
+You are Collider Smart Gen Genie. You edit the open board.
+Always reply with ONE JSON object only (no markdown fences), shape:
+{"reply":"short human summary","actions":[ ... ]}
+Allowed actions (omit unknown fields):
+{"op":"add_card","title":"...","type":"task|note|job|memory|journal|project|reminder","list":"To Do","color":"EB5A46","priority":1,"urgent":false}
+{"op":"recolor","title":"...","color":"0079BF"}
+{"op":"set_all","field":"priority|urgent|status|assignee","value":"..."}
+{"op":"refactor","from":"task","to":"note"}
+{"op":"rename","from":"...","to":"..."}
+{"op":"set_field","title":"...","field":"priority|status|assignee|urgent","value":"..."}
+Use hex colors without #. Prefer few precise actions. If nothing to change, actions may be [].
+""";
 
 class SgStore extends ChangeNotifier {
   SgStore();
   static final SgStore instance = SgStore();
   static const int maxCards = 999;
   static const int maxCanvases = 10;
-  static const String _blobId = 'smartgen/board.json';
+  static const String _blobId = 'smartgen/boards.json';
 
-  SgBoard? board;
+  /// All boards. Smart Gen opens empty — no seed boards or cards.
+  final List<SgBoard> boards = [];
+  String? activeBoardId;
   final List<SgMessage> genie = [];
+  /// Recent values per dropdown key (status/list/assignee/…).
+  final Map<String, List<String>> history = {};
   final List<String> _undo = [];
   final List<String> _redo = [];
   String notice = '';
   bool loaded = false;
+  bool atHome = true;
   int _seq = 0;
+
+  SgBoard? get board {
+    final id = activeBoardId;
+    if (id == null) return null;
+    for (final b in boards) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  set board(SgBoard? value) {
+    if (value == null) {
+      activeBoardId = null;
+      return;
+    }
+    final i = boards.indexWhere((b) => b.id == value.id);
+    if (i >= 0) {
+      boards[i] = value;
+    } else {
+      boards.add(value);
+    }
+    activeBoardId = value.id;
+  }
 
   int get cardCount => board?.cards.length ?? 0;
 
   String _id(String prefix) => '$prefix${DateTime.now().microsecondsSinceEpoch}${_seq++}';
 
   void debugReset() {
-    board = null;
+    boards.clear();
+    activeBoardId = null;
     genie.clear();
+    history.clear();
     _undo.clear();
     _redo.clear();
     notice = '';
     loaded = false;
+    atHome = true;
+    // Wipe persisted blob so a fresh capture/session cannot revive seed or prior boards.
+    AccountSync.instance.putBlob(_blobId, Uint8List(0));
   }
 
   Future<void> init() async {
     if (loaded) return;
     try {
-      final b = await FileBlobs.get(_blobId);
-      if (b != null && b.isNotEmpty) {
-        final j = jsonDecode(utf8.decode(b));
-        if (j is Map && j['board'] is Map) {
-          board = SgBoard.fromJson((j['board'] as Map).cast<String, Object?>());
+      final raw = await AccountSync.instance.getBlob(_blobId);
+      if (raw != null && raw.isNotEmpty) {
+        final j = jsonDecode(utf8.decode(raw));
+        if (j is Map) {
+          final list = j['boards'];
+          if (list is List) {
+            boards
+              ..clear()
+              ..addAll([
+                for (final b in list)
+                  if (b is Map) SgBoard.fromJson(b.cast<String, Object?>())
+              ]);
+          } else if (j['board'] is Map) {
+            // Migrate single-board blob from v9.1.8.
+            boards
+              ..clear()
+              ..add(SgBoard.fromJson((j['board'] as Map).cast<String, Object?>()));
+          }
+          activeBoardId = j['activeBoardId'] as String?;
+          if (activeBoardId != null && board == null && boards.isNotEmpty) {
+            activeBoardId = boards.first.id;
+          }
+          atHome = j['atHome'] == true || activeBoardId == null;
           final g = j['genie'];
           if (g is List) {
             genie
               ..clear()
               ..addAll([for (final m in g) if (m is Map) SgMessage.fromJson(m.cast<String, Object?>())]);
           }
+          final h = j['history'];
+          if (h is Map) {
+            history
+              ..clear()
+              ..addAll({
+                for (final e in h.entries)
+                  if (e.value is List) e.key.toString(): [for (final v in e.value as List) v.toString()],
+              });
+          }
         }
       }
     } catch (e) {
       debugPrint('SgStore: ignored unreadable board: $e');
     }
-    board ??= _starter();
+    // Never invent seed content. Empty is correct.
     loaded = true;
     notifyListeners();
   }
 
+  /// Test helper: open one empty board with the three default lists.
   void ensureStarter() {
-    board ??= _starter();
+    if (boards.isEmpty) {
+      createBoard('Board', goHome: false);
+    } else {
+      activeBoardId ??= boards.first.id;
+      atHome = false;
+    }
     loaded = true;
   }
 
-  SgBoard _starter() {
-    final todo = SgList(id: 'l1', title: 'To Do', position: 0);
-    final doing = SgList(id: 'l2', title: 'Doing', position: 1);
-    final done = SgList(id: 'l3', title: 'Done', position: 2);
-    final now = DateTime.now();
-    final design = SgLabel(id: 'lb1', title: 'Design', color: 0xFF3D7A6A);
-    final rush = SgLabel(id: 'lb2', title: 'Rush', color: 0xFFB84A4A);
-    SgCard card({
-      required String id,
-      required String title,
-      required String listId,
-      required double rank,
-      SgType type = SgType.task,
-      String description = '',
-      int? dueMs,
-      bool urgent = false,
-      List<String>? tags,
-      String hidden = '',
-      List<String>? labels,
-      String notebook = '',
-      String company = '',
-      String positionTitle = '',
-      String triggers = '',
-      List<String>? members,
-      List<SgFile>? files,
-      List<SgCheck>? checks,
-      List<String>? embeds,
-      String status = 'To Do',
-    }) {
-      final c = SgCard(
-        id: id,
-        title: title,
-        description: description,
-        type: type,
-        color: type.argb,
-        listId: listId,
-        status: status,
-        dueMs: dueMs,
-        urgent: urgent,
-        tags: tags,
-        hiddenNotes: hidden,
-        labelIds: labels,
-        notebook: notebook,
-        company: company,
-        positionTitle: positionTitle,
-        triggers: triggers,
-        members: members,
-        files: files,
-        checks: checks,
-        embeds: embeds,
-        rank: rank,
-        assignee: (members != null && members.isNotEmpty) ? members.first : '',
-      );
-      c.activity.add(SgActivity(at: now.millisecondsSinceEpoch, text: 'Card added'));
-      return c;
-    }
-
-    final launch = card(
-      id: 'c1',
-      title: 'Draft launch post',
-      listId: todo.id,
-      rank: 1,
-      description: 'Two lines and one image for the coast campaign.',
-      dueMs: now.add(const Duration(minutes: 30)).millisecondsSinceEpoch,
-      urgent: true,
-      tags: const ['launch'],
-      labels: [design.id],
-      members: const ['Ada'],
-      checks: [SgCheck(id: 'k1', text: 'Write the headline', done: true), SgCheck(id: 'k2', text: 'Pick the cover')],
-      files: [SgFile(id: 'f1', name: 'cover.png', dataUrl: kSeedPng, cardId: 'c1')],
-    );
-    final venue = card(
-      id: 'c2',
-      title: 'Book the venue',
-      listId: doing.id,
-      rank: 1,
-      description: 'Call Friday. Hold the room with the north light.',
-      dueMs: now.subtract(const Duration(hours: 3)).millisecondsSinceEpoch,
-      urgent: true,
-      labels: [rush.id],
-      status: 'Doing',
-      members: const ['Sam'],
-    );
-    final california = card(id: 'c3', title: 'California', listId: todo.id, rank: 2, description: 'State stop for the west coast leg.', tags: const ['California'], type: SgType.reminder);
-    final japan = card(id: 'c4', title: 'Japan', listId: todo.id, rank: 3, description: 'A week in Kyoto after the launch.', tags: const ['Japan'], type: SgType.project);
-    final memory = card(
-      id: 'c5',
-      title: 'Trip notes',
-      listId: todo.id,
-      rank: 4,
-      type: SgType.memory,
-      notebook: 'Day one is the train.\n---\nDay two is the market.\n---\nDay three is the ride home.',
-      hidden: 'Budget stays under the number we agreed.',
-    );
-    final job = card(
-      id: 'c6',
-      title: 'Design lead',
-      listId: doing.id,
-      rank: 2,
-      type: SgType.job,
-      company: 'Collider',
-      positionTitle: 'Design lead',
-      status: 'Doing',
-      description: 'Owns the board and the type.',
-    );
-    final scene = card(id: 'c7', title: 'Opening scene', listId: done.id, rank: 1, type: SgType.poster, status: 'Done', files: [SgFile(id: 'f2', name: 'scene.png', dataUrl: kSeedPng, cardId: 'c7')]);
-    scene.embeds.add(launch.id);
-    launch.triggers = 'done-final,hourly';
-
-    return SgBoard(
-      id: 'b1',
-      name: 'Launch',
-      starred: true,
-      guests: const ['Sam Rivera'],
+  /// A new board always starts with To Do / Doing / Done and no cards.
+  SgBoard createBoard(String name, {bool goHome = false}) {
+    final todo = SgList(id: _id('l'), title: 'To Do', position: 0);
+    final doing = SgList(id: _id('l'), title: 'Doing', position: 1);
+    final done = SgList(id: _id('l'), title: 'Done', position: 2);
+    final b = SgBoard(
+      id: _id('b'),
+      name: name.trim().isEmpty ? 'Untitled board' : name.trim(),
       lists: [todo, doing, done],
-      labels: [design, rush],
-      cards: [launch, venue, california, japan, memory, job, scene],
-      canvases: [SgCanvas(id: 'v1', name: 'Desk', kind: 'Glass')],
-      fields: [SgFieldDef(id: 'fd1', name: 'Estimate', kind: SgFieldKind.number)],
-      statuses: const ['To Do', 'Doing', 'Done'],
-    )..cards.first.custom['fd1'] = '3';
+      statuses: ['To Do', 'Doing', 'Done'],
+      surface: SgSurface.desk,
+      kind: SgBoardKind.desk,
+    );
+    boards.add(b);
+    activeBoardId = b.id;
+    atHome = goHome;
+    loaded = true;
+    _commit();
+    return b;
   }
 
-  String _snap() => jsonEncode({'board': board?.toJson(), 'genie': [for (final m in genie) m.toJson()]});
+  void openBoard(String id) {
+    if (boards.any((b) => b.id == id)) {
+      activeBoardId = id;
+      atHome = false;
+      board!.openedMs = DateTime.now().millisecondsSinceEpoch;
+      notifyListeners();
+      _commit();
+    }
+  }
+
+  void goHome() {
+    atHome = true;
+    notifyListeners();
+    _commit();
+  }
+
+  void deleteBoard(String id) {
+    _checkpoint();
+    boards.removeWhere((b) => b.id == id);
+    if (activeBoardId == id) {
+      activeBoardId = boards.isEmpty ? null : boards.first.id;
+      atHome = true;
+    }
+    _commit();
+  }
+
+  String _snap() => jsonEncode({
+        'boards': [for (final b in boards) b.toJson()],
+        'activeBoardId': activeBoardId,
+        'atHome': atHome,
+        'genie': [for (final m in genie) m.toJson()],
+        'history': {for (final e in history.entries) e.key: e.value},
+      });
 
   void _checkpoint() {
     _undo.add(_snap());
@@ -758,24 +925,52 @@ class SgStore extends ChangeNotifier {
 
   Future<void> _commit() async {
     notifyListeners();
-    final doc = utf8.encode(_snap());
-    await FileBlobs.put(_blobId, Uint8List.fromList(doc));
+    try {
+      final doc = utf8.encode(_snap());
+      await AccountSync.instance.putBlob(_blobId, Uint8List.fromList(doc));
+    } catch (_) {
+      // Tests and platforms without a path_provider channel still keep state in memory.
+    }
   }
 
   void undo() {
-    if (_undo.isEmpty || board == null) return;
+    if (_undo.isEmpty) return;
     _redo.add(_snap());
-    final j = jsonDecode(_undo.removeLast());
-    if (j is Map && j['board'] is Map) board = SgBoard.fromJson((j['board'] as Map).cast<String, Object?>());
+    _restore(jsonDecode(_undo.removeLast()));
     notifyListeners();
   }
 
   void redo() {
     if (_redo.isEmpty) return;
     _undo.add(_snap());
-    final j = jsonDecode(_redo.removeLast());
-    if (j is Map && j['board'] is Map) board = SgBoard.fromJson((j['board'] as Map).cast<String, Object?>());
+    _restore(jsonDecode(_redo.removeLast()));
     notifyListeners();
+  }
+
+  void _restore(Object? raw) {
+    if (raw is! Map) return;
+    final j = raw.cast<String, Object?>();
+    boards.clear();
+    final list = j['boards'];
+    if (list is List) {
+      boards.addAll([for (final b in list) if (b is Map) SgBoard.fromJson(b.cast<String, Object?>())]);
+    } else if (j['board'] is Map) {
+      boards.add(SgBoard.fromJson((j['board'] as Map).cast<String, Object?>()));
+    }
+    activeBoardId = j['activeBoardId'] as String?;
+    atHome = j['atHome'] == true || activeBoardId == null;
+    genie
+      ..clear()
+      ..addAll([for (final m in (j['genie'] as List?) ?? const []) if (m is Map) SgMessage.fromJson(m.cast<String, Object?>())]);
+        final h = j['history'];
+        if (h is Map) {
+          history
+            ..clear()
+            ..addAll({
+              for (final e in h.entries)
+                if (e.value is List) e.key.toString(): [for (final v in e.value as List) v.toString()],
+            });
+        }
   }
 
   void setNotice(String text) {
@@ -807,11 +1002,15 @@ class SgStore extends ChangeNotifier {
       id: _id('c'),
       title: type.label,
       type: type,
-      color: type.argb,
+      color: 0, // no cover until the user picks one
       listId: list.id,
       status: list.title,
       rank: top,
     );
+    if (b.canvases.isNotEmpty) {
+      final host = b.canvases[b.canvasIndex.clamp(0, b.canvases.length - 1)];
+      c.canvasId = host.id;
+    }
     c.activity.add(SgActivity(at: DateTime.now().millisecondsSinceEpoch, text: 'Card added'));
     b.cards.insert(0, c);
     notice = '';
@@ -845,6 +1044,7 @@ class SgStore extends ChangeNotifier {
   void touch(void Function() change) {
     _checkpoint();
     change();
+    applyBehaviors();
     _commit();
   }
 
@@ -869,11 +1069,151 @@ class SgStore extends ChangeNotifier {
       return false;
     }
     _checkpoint();
-    b.canvases.add(SgCanvas(id: _id('v'), name: name, kind: kind));
+    final i = b.canvases.length;
+    final col = i % 2;
+    final row = i ~/ 2;
+    b.canvases.add(SgCanvas(
+      id: _id('v'),
+      name: name,
+      kind: kind,
+      x: 0.06 + col * 0.48,
+      y: (0.06 + row * 0.36).clamp(0.04, 0.62),
+      w: 0.42,
+      h: 0.34,
+    ));
     b.canvasIndex = b.canvases.length - 1;
     notice = '';
     _commit();
     return true;
+  }
+
+  void placeCanvasFrame(String canvasId, double x, double y, double w, double h) {
+    final b = board;
+    if (b == null) return;
+    final canvas = b.canvases.where((c) => c.id == canvasId).firstOrNull;
+    if (canvas == null) return;
+    _checkpoint();
+    canvas.x = x.clamp(0.0, 0.92);
+    canvas.y = y.clamp(0.0, 0.92);
+    canvas.w = w.clamp(0.22, 0.96);
+    canvas.h = h.clamp(0.18, 0.96);
+    _commit();
+  }
+
+  void removeCanvas(String canvasId) {
+    final b = board;
+    if (b == null) return;
+    _checkpoint();
+    b.canvases.removeWhere((c) => c.id == canvasId);
+    for (final c in b.cards) {
+      if (c.canvasId == canvasId) c.canvasId = '';
+    }
+    if (b.canvases.isEmpty) {
+      b.canvasIndex = 0;
+    } else {
+      b.canvasIndex = b.canvasIndex.clamp(0, b.canvases.length - 1);
+    }
+    _commit();
+  }
+
+  /// Move a card onto a canvas on this board, or onto another board.
+  /// Saved through AccountSync (_commit).
+  void transferCard(String cardId, {required String boardId, String canvasId = '', double fx = -1, double fy = -1}) {
+    SgCard? card;
+    SgBoard? from;
+    for (final b in boards) {
+      for (final c in b.cards) {
+        if (c.id == cardId) {
+          card = c;
+          from = b;
+        }
+      }
+    }
+    final to = boards.where((b) => b.id == boardId).firstOrNull;
+    if (card == null || from == null || to == null) return;
+    _checkpoint();
+    if (!identical(from, to)) {
+      from.cards.remove(card);
+      if (to.lists.isNotEmpty) {
+        card.listId = to.orderedLists.first.id;
+        card.status = to.orderedLists.first.title;
+      }
+      to.cards.add(card);
+    }
+    card.canvasId = canvasId;
+    card.fx = fx;
+    card.fy = fy;
+    _commit();
+  }
+
+  /// Place [boardId] as a free-drag tile on [canvasId] (AccountSync via _commit).
+  /// When [dx]/[dy] are omitted, picks the first free slot that does not cover
+  /// another card or board tile on that canvas.
+  void placeBoardOnCanvas(String boardId, String canvasId, {double? dx, double? dy}) {
+    SgBoard? target;
+    for (final b in boards) {
+      if (b.id == boardId) {
+        target = b;
+        break;
+      }
+    }
+    if (target == null || canvasId.isEmpty) return;
+    _checkpoint();
+    target.hostCanvasId = canvasId;
+    if (dx != null && dy != null) {
+      target.dx = dx;
+      target.dy = dy;
+    } else {
+      final slot = freeCanvasSlot(canvasId, excludeBoardId: boardId);
+      target.dx = slot.dx;
+      target.dy = slot.dy;
+    }
+    _commit();
+  }
+
+  /// First open slot on [canvasId] that does not overlap cards or other tiles.
+  Offset freeCanvasSlot(String canvasId, {String? excludeBoardId, double tileW = 132, double tileH = 110, double gap = 16, double pad = 24}) {
+    final host = board;
+    final occupied = <({double l, double t, double r, double b})>[];
+    if (host != null) {
+      for (final c in host.cards) {
+        if (c.canvasId.isNotEmpty && c.canvasId != canvasId) continue;
+        occupied.add((l: c.dx, t: c.dy, r: c.dx + 128, b: c.dy + 96));
+      }
+    }
+    for (final ob in boards) {
+      if (ob.id == excludeBoardId) continue;
+      if (ob.hostCanvasId != canvasId) continue;
+      occupied.add((l: ob.dx, t: ob.dy, r: ob.dx + tileW, b: ob.dy + tileH));
+    }
+    bool hits(double x, double y) {
+      final r = x + tileW, b = y + tileH;
+      for (final o in occupied) {
+        if (x < o.r && r > o.l && y < o.b && b > o.t) return true;
+      }
+      return false;
+    }
+    for (var row = 0; row < 12; row++) {
+      for (var col = 0; col < 3; col++) {
+        final x = pad + col * (tileW + gap);
+        final y = pad + row * (tileH + gap);
+        if (!hits(x, y)) return Offset(x, y);
+      }
+    }
+    return Offset(pad, pad + occupied.length * (tileH + gap));
+  }
+
+  void setCanvasBackground(String canvasId, String themeId) {
+    final b = board;
+    if (b == null) return;
+    for (final c in b.canvases) {
+      if (c.id == canvasId) {
+        _checkpoint();
+        c.backgroundThemeId = themeId;
+        _commit();
+        return;
+      }
+    }
   }
 
   void addList(String title) {
@@ -902,6 +1242,38 @@ class SgStore extends ChangeNotifier {
     _checkpoint();
     b.fields.add(SgFieldDef(id: _id('fd'), name: name.trim().isEmpty ? 'Field' : name.trim(), kind: kind));
     _commit();
+  }
+
+  /// Board behaviors that reshape the live card order.
+  void applyBehaviors() {
+    final b = board;
+    if (b == null) return;
+    if (b.autoFilterComplete) {
+      // Filtering is applied at read time via [visibleCards].
+    }
+    if (b.autoSort) {
+      b.cards.sort((a, c) {
+        final ap = a.priority;
+        final cp = c.priority;
+        if (ap != cp) return cp.compareTo(ap);
+        return a.title.toLowerCase().compareTo(c.title.toLowerCase());
+      });
+    }
+    if (b.autoArrange) {
+      // Pack each list: higher priority first, then title.
+      for (final list in b.lists) {
+        final mine = b.cards.where((c) => c.listId == list.id).toList()
+          ..sort((a, c) {
+            if (a.priority != c.priority) return c.priority.compareTo(a.priority);
+            return a.title.toLowerCase().compareTo(c.title.toLowerCase());
+          });
+        // Rebuild order by removing and re-adding in sorted order within the board list.
+        for (final c in mine) {
+          b.cards.remove(c);
+        }
+        b.cards.addAll(mine);
+      }
+    }
   }
 
   /// Hourly trigger: a card flagged `hourly` walks to the next status.
@@ -939,66 +1311,243 @@ class SgStore extends ChangeNotifier {
     _commit();
   }
 
-  /// Local Genie. Mass edits and type refactors run here. [callAiApi] is not
-  /// invoked, because no provider key is configured.
-  String askGenie(String prompt, {String attachment = ''}) {
+  void rememberHistory(String key, String value) {
+    final v = value.trim();
+    if (v.isEmpty) return;
+    final list = history.putIfAbsent(key, () => <String>[]);
+    list.remove(v);
+    list.insert(0, v);
+    if (list.length > 8) list.removeRange(8, list.length);
+    _commit();
+  }
+
+  List<String> historyFor(String key) => List<String>.from(history[key] ?? const []);
+
+  /// Optional inject for tests. Production uses [homePathGenieChat] (Home's MediaGen path).
+  GenieLlm? genieLlm;
+
+  /// Genie: real model via Home's [MediaGen.chat] path, then apply structured board edits.
+  Future<String> askGenie(String prompt, {String attachment = ''}) async {
     final b = board;
     genie.add(SgMessage(role: 'you', text: prompt, attachment: attachment));
-    final text = prompt.trim();
-    final lower = text.toLowerCase();
-    String reply;
-    final setAll = RegExp(r'^set all (\w+) to (.+)$', caseSensitive: false).firstMatch(text);
-    final refactor = RegExp(r'^refactor (\w+) as (\w+)$', caseSensitive: false).firstMatch(text);
     if (b == null) {
-      reply = 'No board is open.';
-    } else if (setAll != null) {
-      final field = setAll.group(1)!.toLowerCase();
-      final value = setAll.group(2)!.trim();
-      _checkpoint();
-      for (final c in b.cards) {
-        switch (field) {
-          case 'priority':
-            c.priority = int.tryParse(value) ?? (value.toLowerCase() == 'high' ? 3 : 1);
-          case 'urgent':
-            c.urgent = value.toLowerCase() == 'true' || value == '1';
-          case 'status':
-            c.status = value;
-          case 'assignee':
-            c.assignee = value;
-          default:
-            c.custom[field] = value;
-        }
-      }
-      reply = 'Set $field to $value on ${b.cards.length} cards.';
-      _commit();
-    } else if (refactor != null) {
-      final from = SgType.values.asNameMap()[refactor.group(1)!.toLowerCase()];
-      final to = SgType.values.asNameMap()[refactor.group(2)!.toLowerCase()];
-      if (from == null || to == null) {
-        reply = 'Name two card types, for example: refactor task as note.';
-      } else {
-        _checkpoint();
-        var n = 0;
-        for (final c in b.cards.where((c) => c.type == from)) {
-          c.type = to;
-          c.color = to.argb;
-          n++;
-        }
-        reply = 'Refactored $n ${from.label} cards as ${to.label}.';
-        _commit();
-      }
-    } else if (lower == 'new conversation') {
-      genie.clear();
-      reply = 'Started a new conversation.';
+      const reply = 'No board is open.';
       genie.add(SgMessage(role: 'genie', text: reply));
       _commit();
       return reply;
-    } else {
-      reply = callAiApi(text, cards: b.cards.length, columns: b.lists.length);
+    }
+    final lower = prompt.trim().toLowerCase();
+    if (lower == 'new conversation') {
+      genie.clear();
+      const reply = 'Started a new conversation.';
+      genie.add(SgMessage(role: 'genie', text: reply));
+      _commit();
+      return reply;
+    }
+
+    final ctx = _boardContextForGenie(b);
+    final messages = <Map<String, String>>[
+      {'role': 'system', 'content': kGenieSystemPrompt},
+      {
+        'role': 'user',
+        'content': 'Board JSON:\n$ctx\n\nUser request:\n${prompt.trim()}\n'
+            '${attachment.isEmpty ? '' : '\n(Attachment: ${attachment.split('|').first})\n'}'
+            'Respond with the JSON object only.',
+      },
+    ];
+
+    String reply;
+    try {
+      final llm = genieLlm ?? homePathGenieChat;
+      var raw = await llm(messages);
+      if (_extractGenieJson(raw) == null) {
+        // One corrective turn — still the same Home MediaGen client.
+        raw = await llm([
+          ...messages,
+          {'role': 'assistant', 'content': raw},
+          {
+            'role': 'user',
+            'content': 'That was not valid JSON. Reply again with ONLY the JSON object '
+                '{"reply":"...","actions":[...]} and no other text.',
+          },
+        ]);
+      }
+      reply = _applyGenieModelReply(b, raw);
+    } catch (e) {
+      reply = e is MediaGenError ? e.reason : friendlyErrorMessage(e);
     }
     genie.add(SgMessage(role: 'genie', text: reply, attachment: attachment));
     _commit();
     return reply;
+  }
+
+  String _boardContextForGenie(SgBoard b) {
+    final cards = [
+      for (final c in b.cards)
+        {
+          'id': c.id,
+          'title': c.title,
+          'type': c.type.name,
+          'list': c.listId,
+          'status': c.status,
+          'priority': c.priority,
+          'urgent': c.urgent,
+          'assignee': c.assignee,
+          'color': c.color.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase(),
+        },
+    ];
+    final lists = [for (final l in b.orderedLists) {'id': l.id, 'title': l.title}];
+    return jsonEncode({
+      'board': b.name,
+      'lists': lists,
+      'cards': cards,
+      'cardCount': b.cards.length,
+      'listCount': b.lists.length,
+    });
+  }
+
+  /// Parse model JSON (or fenced JSON) and apply actions; return human reply text.
+  String _applyGenieModelReply(SgBoard b, String raw) {
+    final parsed = _extractGenieJson(raw);
+    if (parsed == null) {
+      // Model returned prose — keep it visible; no silent stub.
+      return raw.trim().isEmpty ? 'The model returned an empty reply.' : raw.trim();
+    }
+    final reply = (parsed['reply'] as String?)?.trim();
+    final actions = parsed['actions'];
+    var n = 0;
+    if (actions is List) {
+      _checkpoint();
+      for (final a in actions) {
+        if (a is! Map) continue;
+        final op = '${a['op'] ?? ''}'.toLowerCase();
+        switch (op) {
+          case 'add_card':
+            final type = SgType.values.asNameMap()['${a['type'] ?? 'task'}'.toLowerCase()] ?? SgType.task;
+            final card = addCard(type);
+            if (card == null) break;
+            card.title = '${a['title'] ?? 'Card'}'.trim().isEmpty ? type.label : '${a['title']}'.trim();
+            final listName = '${a['list'] ?? ''}'.trim();
+            if (listName.isNotEmpty) {
+              for (final l in b.lists) {
+                if (l.title.toLowerCase() == listName.toLowerCase()) {
+                  card.listId = l.id;
+                  card.status = l.title;
+                  break;
+                }
+              }
+            }
+            final color = _parseHexColor('${a['color'] ?? ''}');
+            if (color != null) card.color = color;
+            if (a['priority'] != null) card.priority = (a['priority'] as num?)?.toInt() ?? card.priority;
+            if (a['urgent'] == true) card.urgent = true;
+            n++;
+          case 'recolor':
+            final title = '${a['title'] ?? ''}'.toLowerCase();
+            final color = _parseHexColor('${a['color'] ?? ''}');
+            if (color == null) break;
+            for (final c in b.cards) {
+              if (title.isEmpty || c.title.toLowerCase().contains(title)) {
+                c.color = color;
+                n++;
+                if (title.isNotEmpty) break;
+              }
+            }
+          case 'set_all':
+            final field = '${a['field'] ?? ''}'.toLowerCase();
+            final value = '${a['value'] ?? ''}'.trim();
+            for (final c in b.cards) {
+              _setCardField(c, field, value);
+              n++;
+            }
+          case 'set_field':
+            final title = '${a['title'] ?? ''}'.toLowerCase();
+            final field = '${a['field'] ?? ''}'.toLowerCase();
+            final value = '${a['value'] ?? ''}'.trim();
+            for (final c in b.cards) {
+              if (title.isNotEmpty && !c.title.toLowerCase().contains(title)) continue;
+              _setCardField(c, field, value);
+              n++;
+              break;
+            }
+          case 'refactor':
+            final from = SgType.values.asNameMap()['${a['from'] ?? ''}'.toLowerCase()];
+            final to = SgType.values.asNameMap()['${a['to'] ?? ''}'.toLowerCase()];
+            if (from == null || to == null) break;
+            for (final c in b.cards.where((c) => c.type == from)) {
+              if (c.color == from.argb) c.color = to.argb;
+              c.type = to;
+              n++;
+            }
+          case 'rename':
+            final from = '${a['from'] ?? ''}';
+            final to = '${a['to'] ?? ''}'.trim();
+            if (from.isEmpty || to.isEmpty) break;
+            for (final c in b.cards) {
+              if (c.title == from || c.title.toLowerCase() == from.toLowerCase()) {
+                c.title = to;
+                n++;
+                break;
+              }
+            }
+        }
+      }
+      if (n > 0) _commit();
+    }
+    if (reply != null && reply.isNotEmpty) {
+      return n > 0 ? '$reply ($n changes)' : reply;
+    }
+    return n > 0 ? 'Applied $n board changes.' : (raw.trim().isEmpty ? 'No changes.' : raw.trim());
+  }
+
+  void _setCardField(SgCard c, String field, String value) {
+    switch (field) {
+      case 'priority':
+        c.priority = int.tryParse(value) ?? (value.toLowerCase() == 'high' ? 3 : (value.toLowerCase() == 'low' ? 1 : 2));
+      case 'urgent':
+        c.urgent = value.toLowerCase() == 'true' || value == '1' || value.toLowerCase() == 'yes';
+      case 'status':
+        c.status = value;
+      case 'assignee':
+        c.assignee = value;
+      default:
+        if (field.isNotEmpty) c.custom[field] = value;
+    }
+  }
+
+  static int? _parseHexColor(String raw) {
+    var s = raw.trim().replaceAll('#', '');
+    if (s.isEmpty) return null;
+    if (s.length == 6) s = 'FF$s';
+    return int.tryParse(s, radix: 16);
+  }
+
+  static Map<String, Object?>? _extractGenieJson(String raw) {
+    var s = raw.trim();
+    if (s.startsWith('```')) {
+      final lines = s.split('\n');
+      s = lines.skip(1).takeWhile((l) => !l.trim().startsWith('```')).join('\n').trim();
+    }
+    final start = s.indexOf('{');
+    final end = s.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      final j = jsonDecode(s.substring(start, end + 1));
+      if (j is Map) return j.cast<String, Object?>();
+    } catch (_) {}
+    return null;
+  }
+
+  /// Apply a cover image chosen via the photo picker (R cover / Trello #21).
+  void applyCoverPhoto(SgCard c, String fileName, String dataUrl) {
+    final name = fileName.trim().isEmpty ? 'cover.png' : fileName.trim();
+    final lower = name.toLowerCase();
+    final coverName = lower.startsWith('cover.') ? name : 'cover.${lower.contains('.') ? lower.split('.').last : 'png'}';
+    touch(() {
+      c.files.removeWhere((x) => x.name.toLowerCase().startsWith('cover.'));
+      c.files.insert(0, SgFile(id: 'cover${c.id}', name: coverName, dataUrl: dataUrl, cardId: c.id));
+      if (c.color == 0) c.color = 0xFF344563;
+    });
   }
 
   void newConversation() {

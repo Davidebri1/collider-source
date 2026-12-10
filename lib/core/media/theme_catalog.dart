@@ -6,9 +6,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/theme_def.dart';
+import '../account_sync/account_sync.dart';
 
 /// A track in the music drawer / floating player (not tied to one pack).
 class CatalogAmbientTrack {
@@ -143,8 +143,7 @@ class ThemeCatalog extends ChangeNotifier {
 
   Future<void> _loadCached() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final s = prefs.getString(_prefsKey);
+      final s = await AccountSync.instance.getString(_prefsKey);
       if (s != null && s.isNotEmpty) {
         final l = jsonDecode(s);
         if (l is List) _applyR2(l, 'cache');
@@ -214,9 +213,16 @@ class ThemeCatalog extends ChangeNotifier {
     // v9.1.6g: full-resolution posters (qa/make_posters.py, frame at 1 s,
     // ffmpeg) live under posters/; they are covers, never themes.
     _posters = {for (final o in all) if ('${o['name']}'.startsWith('posters/')) '${o['name']}'.substring(8).replaceAll(RegExp(r'\.jpg$'), ''): o['url'] as String};
-    final maps = [for (final o in all) if (!'${o['name']}'.startsWith('posters/') && !'${o['name']}'.startsWith('thumbs/') && !_blocked.contains('${o['name']}')) o];
+    final maps = [for (final o in all) if (!'${o['name']}'.startsWith('posters/') && !'${o['name']}'.startsWith('thumbs/')) o];
     final songs = [for (final o in maps) if (_kind(o) == 'audio') o];
-    final themes = [for (final o in maps) if (_kind(o) != 'audio') _r2Theme(o, songs)];
+    // Sibling stills (same basename as a .mp4) are the sharp posters for live themes.
+    // Without this, live themes fell through to FirstFrames (often blank until capture).
+    final stillByBase = <String, String>{
+      for (final o in maps)
+        if (_kind(o) == 'image')
+          niceName('${o['name']}').toLowerCase(): o['url'] as String,
+    };
+    final themes = [for (final o in maps) if (_kind(o) != 'audio') _r2Theme(o, songs, stillByBase)];
     // v9.1: every R2 song is in the music library, with the art of the
     // wallpaper it shares the most tags with.
     _r2Songs = [
@@ -288,79 +294,6 @@ class ThemeCatalog extends ChangeNotifier {
 
   Map<String, String> _posters = const {};
 
-  /// v9.1.7: live themes hidden because they are broken on Home (playback
-  /// freezes, black, or decode errors that show as streaks), found by
-  /// qa/set_wallpaper_check.py. Reasons and backup: qa/blocked-themes.json.
-  /// The files stay in R2; delete a name here to bring a theme back.
-  static const Set<String> _blocked = {
-    '7.webp', // MASTER-LIST #76: a screenshot of an app interface, not a wallpaper
-    '0251d1e0-16a1-49ad-9807-19d1bceac3e9_1080_hd.mp4',
-    '0_Background_Backdrop_1920x1080.mp4',
-    '0_Beach_Waves_3840x2160.mp4',
-    '0_Bed_Sky_1280x720.mp4',
-    '0_Cat_Rain_1280x720.mp4',
-    '0_Cat_Window_1280x720.mp4',
-    '0_Cyberpunk_Cityscape_3840x2160.mp4',
-    '0_Flat_Stretch_Gatineau_River_3840x2160.mp4',
-    '0_Fog_Mist_1280x720 (1).mp4',
-    '0_Fog_Mist_1280x720.mp4',
-    '0_Futuristic_Sunset_1280x720 (1).mp4',
-    '0_Nebula_Space_1440x2560.mp4',
-    '0_New_York_City_Manhattan_1280x720.mp4',
-    '0_Ocean_Reflection_2160x3840.mp4',
-    '0_Reflection_Lake_3840x2160.mp4',
-    '0_Sky_Live_Wallpaper_1280x720.mp4',
-    '0_Sky_Moon_1280x720 (2).mp4',
-    '0_Sunset_Lake_1280x720.mp4',
-    '0_Sunset_Sunrise_3840x2160.mp4',
-    '0_Tree_Silhouette_2560x1440.mp4',
-    '0_Trees_Pine_1280x720.mp4',
-    '0_Urban_City_1080x1920.mp4',
-    '0_Vertical_Video_Fog_1080x1920.mp4',
-    '0_Vertical_Video_Glowing_1080x1920.mp4',
-    '0_Water_Lake_1280x720.mp4',
-    '0_Water_Light_720x1280.mp4',
-    '0_Winter_Moon_3840x2160.mp4',
-    '1118288_Magic_Magical_1280x720.mp4',
-    '111905-692674391_medium.mp4',
-    '1273984_Time_Lapse_1920x1080.mp4',
-    '138588-770315514_medium.mp4',
-    '16160-269534741_medium (1).mp4',
-    '1658358_Smoke_Liquid_Smoke_3840x2160.mp4',
-    '1664248_Fog_Mist_3840x2160.mp4',
-    '1764286_Sky_Cloudscape_3840x2160.mp4',
-    '2325412_Hurricane_Cloudscape_3840x2160 (1).mp4',
-    '2476941_Dark_Waves_1920x1080.mp4',
-    '25520a42-ed66-4e2e-ae2b-8f80eb53942f_1080_hd.mp4',
-    '28236-368501609_medium.mp4',
-    '335073_medium (1).mp4',
-    '335679_medium.mp4',
-    '340514_medium.mp4',
-    '340529_medium.mp4',
-    '369506_medium.mp4',
-    '372860_medium.mp4',
-    '372861_medium.mp4',
-    '372864_medium.mp4',
-    '4572947_Coastline_Ocean_1280x720 (2).mp4',
-    '4572947_Coastline_Ocean_1280x720.mp4',
-    '4572947_Coastline_Ocean_1920x1080 (2).mp4',
-    '4572947_Coastline_Ocean_1920x1080.mp4',
-    '4572947_Coastline_Ocean_3840x2160.mp4',
-    '5149477_Storm_Stormy_1920x1080.mp4',
-    '5558890_Coll_wavebreak_Animation_1280x720 (1).mp4',
-    '5558890_Coll_wavebreak_Animation_1280x720.mp4',
-    '623864_Background_Beautiful_1920x1080.mp4',
-    '6973867_Storm_Tempest_3840x2160.mp4',
-    '7020349_Template_Artwork_1280x720.mp4',
-    '7020362_Steamer_Flow_1280x720.mp4',
-    '7031195_Background_Bubble_1280x720.mp4',
-    '71122-537102350.mp4',
-    '71f8cc8b-7051-42b0-b6b0-a88f257118ea_1080_hd.mp4',
-    'Copper Kiln.mp4',
-    'GettyImages-1216668776.mp4',
-    'a3612b1a-ba58-4437-9515-779c1ee1fe9e_1080_hd.mp4',
-  };
-
   /// 48px placeholder (qa/make_thumbs.py) for any R2 image URL, or null.
   static String? thumbFor(String url) {
     if (!url.startsWith(mediaBaseUrl)) return null;
@@ -371,7 +304,7 @@ class ThemeCatalog extends ChangeNotifier {
     return '${mediaBaseUrl}thumbs%2F${Uri.encodeComponent(base)}.jpg';
   }
 
-  WallpaperTheme _r2Theme(Map o, [List<Map> songs = const []]) {
+  WallpaperTheme _r2Theme(Map o, [List<Map> songs = const [], Map<String, String> stillByBase = const {}]) {
     final url = o['url'] as String;
     final name = '${o['name']}';
     final still = _kind(o) == 'image';
@@ -389,32 +322,16 @@ class ThemeCatalog extends ChangeNotifier {
               audioUrl: s['url'] as String));
         }
       }
-      // R30, from feat/market-row21-window: a sold pack includes at least five
-      // tracks. Tag matches stay first. The rest are real songs from the live
-      // catalog, in catalog order, until the pack has five. The market branch
-      // stored five titles per pack in a bundled snapshot; those slugs are not
-      // the live wallpapers, so the count is applied here instead of swapping
-      // the catalog. The included starter is not a sold pack.
-      if (!_starter(name)) {
-        final used = {for (final t in tracks) t.audioUrl};
-        for (final s in songs) {
-          if (tracks.length >= 5) break;
-          final url = s['url'] as String;
-          if (!used.add(url)) continue;
-          tracks.add(AmbientTrack(
-              number: tracks.length + 1,
-              title: niceName('${s['name']}').replaceAll(RegExp(r'\s+song$'), ''),
-              duration: '',
-              mood: '',
-              audioUrl: url));
-        }
-      }
     }
     return WallpaperTheme(
       id: 'r2-$name',
       name: _nameOr(niceName(name), tags),
-      // The sharp poster when one exists; the browser-captured frame only as a fallback.
-      assetPath: still ? url : (_posters[name] ?? FirstFrames.srcFor(url)),
+      // Sharp poster: posters/ map, else sibling still (same title), else first-frame capture.
+      assetPath: still
+          ? url
+          : (_posters[name] ??
+              stillByBase[niceName(name).toLowerCase()] ??
+              FirstFrames.srcFor(url)),
       videoPath: still ? null : url,
       creator: 'David Ebri',
       // v9.1.6 (PRD "Wallpapers & Music"): live loops are premium, sold one
@@ -435,20 +352,17 @@ class ThemeCatalog extends ChangeNotifier {
     if (t.isEmpty) return;
     t.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     _themes = t;
+    // Playtest #8: preload every 48px placeholder, and the first covers in full.
+    var n = 0;
+    for (final x in t) {
+      final th = thumbFor(x.assetPath);
+      if (th != null) DefaultCacheManager().getSingleFile(th).ignore();
+      if (n++ < 12 && x.assetPath.startsWith('http')) DefaultCacheManager().getSingleFile(x.assetPath).ignore();
+    }
     _songThemes = t.where((x) => x.tracks.isNotEmpty).toList();
     // Default: a portrait ocean loop (fits the phone, decodes everywhere tested).
     WallpaperTheme? pick(String n) => t.where((x) => x.name.toLowerCase().contains(n)).firstOrNull;
     _defaultSlug = (pick('reflection lake') ?? pick('ocean reflection') ?? t.where((x) => x.isLive).firstOrNull ?? t.first).id;
-    // Playtest #8: preload every 48px placeholder, and the first covers in full.
-    // Lean first load: only the first screenful (the default theme and the
-    // first 8 covers) is preloaded; everything else loads lazily when shown,
-    // with its 48px blurred placeholder.
-    final first = [if (bySlug(_defaultSlug) case final d?) d, ...t.take(8)];
-    for (final x in first) {
-      final th = thumbFor(x.assetPath);
-      if (th != null) DefaultCacheManager().getSingleFile(th).ignore();
-      if (x.assetPath.startsWith('http')) DefaultCacheManager().getSingleFile(x.assetPath).ignore();
-    }
     _source = source;
     notifyListeners();
   }
@@ -462,8 +376,7 @@ class ThemeCatalog extends ChangeNotifier {
       final list = jsonDecode(body);
       if (list is! List || list.isEmpty) return;
       _applyR2(list, 'r2');
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKey, body);
+      await AccountSync.instance.setString(_prefsKey, body, sync: false);
     } catch (e) {
       debugPrint('ThemeCatalog: theme list unavailable, keeping $_source: $e');
     }

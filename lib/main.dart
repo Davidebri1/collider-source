@@ -1,7 +1,6 @@
-import 'package:dio/dio.dart';
 import 'dart:math' as math;
 import 'core/theme/app_font.dart';
-import 'features/smartgen/sg_model.dart';
+import 'features/smartgen/kanban_store.dart';
 import 'core/files/file_store.dart';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -10,6 +9,8 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'core/account_sync/account_sync.dart';
+import 'core/account_sync/synced_prefs.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -20,11 +21,12 @@ import 'features/music/floating_music.dart';
 import 'models/model_def.dart';
 import 'models/theme_def.dart';
 import 'models/ticker_item.dart';
-import 'features/ticker/widgets/glm_column_window.dart';
 import 'features/ticker/widgets/model_pill.dart';
+import 'features/ticker/widgets/consensus_row.dart';
 import 'features/ticker/widgets/message_zoom_overlay.dart';
 import 'features/ticker/widgets/local_history_pane.dart';
 import 'features/prompt/floating_prompt.dart';
+import 'features/prompt/attached_text.dart';
 import 'features/nav/permanent_nav_bar.dart';
 import 'features/nav/side_nav_rail.dart';
 import 'features/nav/contextual_side_nav.dart';
@@ -33,9 +35,11 @@ import 'features/wallpaper/widgets/windowless_theme_scroller.dart';
 import 'features/drawers/history_drawer.dart';
 import 'features/drawers/music_collection_drawer.dart';
 import 'features/drawers/settings_drawer.dart';
+import 'features/account/settings_glass.dart';
 import 'features/drawers/model_ladder_drawer.dart';
 import 'features/consensus/consensus_webview.dart';
 import 'features/smartgen/screens/smartgen_screen.dart';
+import 'package:planka_app/embed.dart' show plankaNavigatorKey;
 import 'features/market/screens/market_screen.dart';
 import 'features/files/screens/files_screen.dart';
 import 'features/mediagen/figma_media_stage.dart';
@@ -44,12 +48,10 @@ import 'features/browser/browser_urls.dart';
 import 'features/browser/models/browser_tab.dart';
 import 'features/browser/screens/in_app_browser_sheet.dart';
 import 'features/theme/premium_theme_market_view.dart';
-import 'features/theme/theme_pack_store.dart';
 import 'features/theme/theme_living_media.dart';
 import 'core/media/theme_catalog.dart';
 import 'core/vision/keyboard_dof.dart';
 import 'core/vision/materialize.dart';
-import 'core/vision/cpane.dart';
 import 'core/media/first_frame.dart';
 import 'core/nav/back_guard.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -60,9 +62,25 @@ import 'features/mediagen/gen_settings.dart';
 import 'features/mediagen/gen_options_sheet.dart';
 import 'features/mediagen/media_ticker.dart';
 import 'features/account/account_sheet.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations;
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lgw;
+import 'core/theme/mavis_theme.dart';
+import 'features/docs/docs_app.dart';
+import 'features/gallery/gallery_screen.dart';
+import 'features/memex/memex_hub.dart';
+import 'features/memex/memex_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Absolute API on the Cloudflare Worker (primary host). GitHub Pages keeps
+  // working as a permanent second host and calls the same URL (CORS).
+  // When the app is served from the Worker itself, same-origin still works.
+  const apiBase = String.fromEnvironment(
+    'COLLIDER_API_BASE',
+    defaultValue: 'https://collider.ebridavid.workers.dev',
+  );
+  await AccountSync.instance.init(baseUrl: apiBase);
   // v9: Instrument Sans is bundled in pubspec. Without this the google_fonts
   // package would still try to pull it (and Inter, and Cormorant) off the
   // Google CDN on every cold start, which is what produced mixed faces and
@@ -76,7 +94,24 @@ Future<void> main() async {
       statusBarIconBrightness: Brightness.light,
     ),
   );
-  runApp(const ColliderApp());
+  // Liquid glass: shader pre-warm and the app-wide glass theme. Failure here
+  // must never stop the app, so it is caught and logged.
+  try {
+    await lgw.LiquidGlassWidgets.initialize();
+  } on Object catch (error, stack) {
+    debugPrint('Liquid glass setup skipped: $error\n$stack');
+  }
+  runApp(
+    lgw.LiquidGlassWidgets.wrap(
+      brightnessResolver: Theme.maybeBrightnessOf,
+      adaptiveQuality: true,
+      theme: lgw.GlassThemeData(
+        dark: lgw.GlassThemeVariant(settings: lgw.GlassThemeSettings(blur: 14)),
+        light: lgw.GlassThemeVariant(settings: lgw.GlassThemeSettings(blur: 10)),
+      ),
+      child: const MavisApp(),
+    ),
+  );
 }
 
 /// Mouse-draggable everywhere, and no scrollbars.
@@ -158,13 +193,13 @@ class _TickerWindowLayout extends MultiChildLayoutDelegate {
   bool shouldRelayout(covariant _TickerWindowLayout oldDelegate) => oldDelegate.listSlots != listSlots;
 }
 
-class ColliderApp extends StatelessWidget {
-  const ColliderApp({super.key});
+class MavisApp extends StatelessWidget {
+  const MavisApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Collider',
+      title: 'Mavis',
       debugShowCheckedModeBanner: false,
       // Mouse drag must work everywhere, not just on the one PageView that
       // opted in. Flutter's default MaterialScrollBehavior.dragDevices is
@@ -172,36 +207,40 @@ class ColliderApp extends StatelessWidget {
       // every scroller and every custom drag surface ignored the mouse. The
       // default has no scrollbars, which also satisfies the no-scrollbar rule.
       scrollBehavior: const _MouseDraggableScrollBehavior(),
-      // AUTHORITY S-C13: SF Pro on Apple (fontFamily null), Inter elsewhere.
-      theme: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: kAppFont, fontFamilyFallback: const ['Inter']).copyWith(
-        scaffoldBackgroundColor: const Color(0xFF07080B),
-        textTheme: ThemeData.dark().textTheme.apply(fontFamily: kAppFont ?? 'Inter', fontFamilyFallback: const ['Inter']),
-        primaryTextTheme: ThemeData.dark().primaryTextTheme.apply(fontFamily: kAppFont ?? 'Inter', fontFamilyFallback: const ['Inter']),
-      ),
+      // v9.1.6d: Google Sans Flex is the app-wide family (and the fallback), so
+      // the engine never fetches Roboto for an unstyled Text.
+      // One ThemeData for the whole app (MavisTheme.dark), with the Mavis
+      // tokens riding on it as a ThemeExtension. No screen builds its own.
+      theme: MavisTheme.dark(),
+      // Quill (Docs) ships its own strings for the editor toolbar.
+      localizationsDelegates: <LocalizationsDelegate<dynamic>>[FlutterQuillLocalizations.delegate],
       // Remote theme posters resolve through the same bundle as local assets.
-      builder: (context, child) => DefaultAssetBundle(
-        bundle: ThemeMediaAssetBundle.instance,
-        child: child ?? const SizedBox.shrink(),
+      // Cupertino gets the same tokens, so the two halves of the system agree.
+      builder: (context, child) => CupertinoTheme(
+        data: MavisTheme.cupertino(),
+        child: DefaultAssetBundle(
+          bundle: ThemeMediaAssetBundle.instance,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
-      home: const ColliderHomeScreen(),
+      home: const MavisHomeScreen(),
     );
   }
 }
 
-class ColliderHomeScreen extends StatefulWidget {
-  /// Opens this drawer on the first frame. Screenshot links use `?app=`.
-  /// Tests pass it here because the test binding has no query string.
-  const ColliderHomeScreen({super.key, this.initialDrawer});
-  final String? initialDrawer;
+class MavisHomeScreen extends StatefulWidget {
+  const MavisHomeScreen({super.key});
 
   @override
-  State<ColliderHomeScreen> createState() => _ColliderHomeScreenState();
+  State<MavisHomeScreen> createState() => _MavisHomeScreenState();
 }
 
-class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
+class _MavisHomeScreenState extends State<MavisHomeScreen> {
   // Wallpaper state: Uninterrupted, star of the product
   WallpaperTheme _currentTheme = WallpaperCatalog.defaultTheme;
   WallpaperTheme _savedThemeBeforePreview = WallpaperCatalog.defaultTheme;
+  String? _pendingWallpaperId;
+  static const _kWallpaperPref = 'collider.wallpaper.themeId';
 
   // Selected models, per category, as the source keeps them (state.tsx
   // selectedModelIds: Record<Category, string[]>), max 9 each.
@@ -234,6 +273,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   bool _genOptionsOpen = false;
   /// Put back into the composer when a send cannot run (D59).
   final ValueNotifier<String?> _restoreText = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> _attachFile = ValueNotifier<String?>(null);
   /// Bumped by the options sheet's Generate: the composer sends its text.
   final ValueNotifier<int> _generateTick = ValueNotifier<int>(0);
 
@@ -313,13 +353,12 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   late List<BrowserTab> _browserTabs;
 
   // Contextual work surface state
-  String _smartGenView = 'tasks';
+  // Smart Gen opens on the hub (Memex); boards / canvas / genie stay reachable.
+  String _smartGenView = 'hub';
   String _smartGenBoardType = 'kanban';
-  String _marketCategory = 'stills';
+  String _marketCategory = 'prompts';
   String _themeSection = 'gallery';
   String _filesCategory = 'all';
-  /// v9.1.7 (#24): Music collection on the side nav: all, themes, ambient.
-  String _musicCollection = 'all';
   String _chatSection = 'global';
 
   /// The rail ornament shows on the resting canvas and durable work surfaces only.
@@ -332,13 +371,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     if (_activeDrawer == null && MediaQuery.of(context).size.width < 768 && _openPill(_tickerItems) != null) return false;
     // Home (chat) and themes only: the Smart Gen, Market and Files rails
     // selected nothing (no surface read their keys), so they are gone (D31).
-    // Smart Gen's pane is centred and the rail would cover its left edge, so
-    // the rail yields while that pane is open. Cards, canvases, boards and
-    // Genie stay inside the pane.
-    // Files paints its own sidebar inside the pane. A second labelled rail
-    // (Recent / Images / Videos / …) sat on the wallpaper beside it and
-    // shoved the pane off centre.
-    const surfaces = {null, 'themes', 'market', 'music'};
+    const surfaces = {null, 'themes'};
     return surfaces.contains(_activeDrawer);
   }
 
@@ -350,21 +383,65 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     return ActiveWorkSurface.chat;
   }
 
+
+  Future<void> _loadWallpaperPref() async {
+    try {
+      final id = await SyncedPrefs.getString(_kWallpaperPref);
+      if (id == null || id.isEmpty) return;
+      _pendingWallpaperId = id;
+      final pick = ThemeCatalog.instance.bySlug(id);
+      if (pick != null && mounted) {
+        setState(() {
+          _currentTheme = pick;
+          _savedThemeBeforePreview = pick;
+          _pendingWallpaperId = null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistWallpaper(WallpaperTheme theme) async {
+    try {
+      await SyncedPrefs.setString(_kWallpaperPref, theme.id);
+    } catch (_) {}
+  }
+
   void _onCatalogChanged() {
     if (!mounted) return;
     final cat = ThemeCatalog.instance;
     setState(() {
       // v9.1 (from v8.6): no built-in default wallpaper; a theme that is gone
       // falls to the catalog's own default (an R2 theme).
+      if (_pendingWallpaperId != null) {
+        final saved = cat.bySlug(_pendingWallpaperId!);
+        if (saved != null) {
+          _currentTheme = saved;
+          _savedThemeBeforePreview = saved;
+          _pendingWallpaperId = null;
+        }
+      }
       _currentTheme = cat.bySlug(_currentTheme.id) ?? cat.defaultTheme;
       _savedThemeBeforePreview = cat.bySlug(_savedThemeBeforePreview.id) ?? cat.defaultTheme;
-      // QA builds only: ?qa_theme=<theme id> sets that wallpaper on Home, the
-      // same state change as "Set as wallpaper" (qa/set_wallpaper_check.py).
-      final qt = ThemePackStore.qaUnlockAll ? Uri.base.queryParameters['qa_theme'] : null;
-      final q = qt == null ? null : cat.bySlug(qt);
-      if (q != null) {
-        _currentTheme = q;
-        _savedThemeBeforePreview = q;
+      // Capture-only: ?live=1 applies the first premium live loop and closes drawers.
+      final liveQ = Uri.base.queryParameters['live'];
+      if (liveQ == '1') {
+        final pick = cat.premiumThemes.where((t) => t.isLive && t.videoUrl != null).firstOrNull ??
+            cat.allThemes.where((t) => t.isLive && t.videoUrl != null).firstOrNull;
+        if (pick != null) {
+          _currentTheme = pick;
+          _savedThemeBeforePreview = pick;
+          _activeDrawer = null;
+        }
+      }
+      final themeQ = Uri.base.queryParameters['theme'];
+      if (themeQ != null && themeQ.isNotEmpty) {
+        final q = themeQ.toLowerCase();
+        final pick = cat.allThemes.where((t) => t.id.toLowerCase().contains(q) || t.name.toLowerCase().contains(q)).firstOrNull;
+        if (pick != null) {
+          _currentTheme = pick;
+          _savedThemeBeforePreview = pick;
+          _activeDrawer = null;
+        }
       }
     });
     // v9.1.6d (#3): start the current wallpaper's poster as soon as the
@@ -396,6 +473,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     HardwareKeyboard.instance.addHandler(_onKey);
     if (Uri.base.queryParameters['seed'] == '1') _seedSamples();
     ThemeCatalog.instance.addListener(_onCatalogChanged);
+    unawaited(_loadWallpaperPref());
     KeyboardDof.install();
     if (Uri.base.queryParameters['drawer'] == 'premium') {
       _activeDrawer = 'premium';
@@ -408,23 +486,31 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     if (Uri.base.queryParameters['composer'] == '1') _isComposerSummoned = true;
     if (Uri.base.queryParameters['settings'] == '1') _settingsOpen = true;
     if (Uri.base.queryParameters['browser'] == '1') _browserOpen = true;
-    final rs = int.tryParse(Uri.base.queryParameters['restore'] ?? '');
-    if (rs != null) {
-      Future.delayed(const Duration(milliseconds: 2500), () {
-        if (!mounted) return;
-        setState(() => _activeDrawer = 'history');
-        Future.delayed(const Duration(milliseconds: 900), () {
-          if (mounted && rs < _globalHistorySessions.length) _loadAndExpandSession(_globalHistorySessions[rs]);
-        });
-      });
+    // Screenshot tour and phone shortcuts. Applied here, not after the roster
+    // call: GitHub Pages and a missing API return before that call finishes,
+    // which used to leave ?app= on the home screen.
+    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps', 'docs', 'gallery'};
+    final appLink = Uri.base.queryParameters['app'] ?? _hashQuery('app');
+    if (appLink != null && openable.contains(appLink)) {
+      _activeDrawer = appLink;
+    }
+    // Canvas-gaps deep links: ?sg=canvas|genie select the live Smart Gen view.
+    final sgLink = Uri.base.queryParameters['sg'] ?? _hashQuery('sg');
+    if (sgLink == 'canvas' || sgLink == 'genie') {
+      _smartGenView = sgLink!;
+    } else if (_activeDrawer == null && Uri.base.queryParameters['drawer'] == null) {
+      // Hash deep-links: #/boards, #/smartgen, #/projects → open Smart Gen.
+      // Do not open Smart Gen by default — home is the Collider start screen.
+      final fragPath = _hashPath();
+      if (fragPath == 'boards' || fragPath == 'smartgen' || fragPath == 'projects') {
+        _activeDrawer = 'smartgen';
+      }
     }
     final cq = Uri.base.queryParameters['cat'];
     if (cq != null) _activeCategory = ModelCategory.values.firstWhere((c) => c.name == cq, orElse: () => ModelCategory.general);
     if (Uri.base.queryParameters['genopts'] == '1' && _activeCategory.isMedia) _genOptionsOpen = true;
     if (Uri.base.queryParameters['rail'] == '1') _isMobileSideNavOpen = true;
-    _activeDrawer ??= widget.initialDrawer;
     _initializeTickerItems();
-    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _qaSeedAnswers(); });
     _initializeHistorySessions();
     _initializeBrowserTabs();
     _boot().whenComplete(() {
@@ -447,56 +533,25 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     }
   }
 
-  void _qaSeedAnswers() {
-    final qp = Uri.base.queryParameters;
-    // QA builds only: ?qa_files=1 puts one short R2 video in Files so the
-    // Player can be opened and checked.
-    if (ThemePackStore.qaUnlockAll && qp['qa_files'] == '1') {
-      () async {
-        final fs = FileStore.instance;
-        await fs.init();
-        if (fs.files.any((f) => f.name == 'QA clip.mp4')) return;
-        final r = await Dio().get<List<int>>('${ThemeCatalog.mediaBaseUrl}FARM%20SKY.mp4', options: Options(responseType: ResponseType.bytes));
-        if (r.data != null) await fs.addBytes('QA clip.mp4', Uint8List.fromList(r.data!), 'files');
-      }();
-    }
-    // QA builds only: ?qa_answers=1 fills the General ticker with sample
-    // answers so tap-to-expand, the inline composer and the long-press menu
-    // can be checked without spending model calls.
-    if (ThemePackStore.qaUnlockAll && qp['qa_answers'] == '1') {
-      final now = DateTime.now();
-      const lines = [
-        'Pack light: three outfits, one jacket, rain shell for Saturday.',
-        'Book the 9:40 train; it saves an hour over driving.',
-        'Saturday looks wet after 2 PM, so do the hike in the morning.',
-        'The cabin has a kitchen, so plan two dinners in.',
-        'Budget about \$420 for two nights including fuel.',
-        'Bring a power bank: the trail has no signal past the lake.',
-        'Reserve the lake kayaks the day before; they sell out.',
-        'Leave by 4 PM Sunday to beat traffic back.',
-      ];
-      setState(() {
-        _currentPrompt = 'Plan my weekend trip to the lake';
-        _promptTime = now;
-        var i = 0;
-        _tickerItems = [
-          for (final m in ModelRoster.forCategory(ModelCategory.general))
-            TickerItem(
-              modelDef: m,
-              relativeTime: _clock(now),
-              summary: lines[i % lines.length],
-              conversation: [
-                TickerMessage(id: 'qa-u-${m.id}', sender: 'user', text: _currentPrompt, timestamp: now),
-                TickerMessage(id: 'qa-m-${m.id}', sender: 'model', text: '${lines[i++ % lines.length]}\n\nSample answer for QA.', timestamp: now),
-              ],
-            ),
-        ];
-      });
-    }
-  }
-
   void _initializeTickerItems() {
     _tickerItems = [];
+  }
+
+
+  /// Path from the URL hash (`#/boards` → `boards`). Empty when none.
+  static String _hashPath() {
+    final frag = Uri.base.fragment.trim();
+    if (frag.isEmpty) return '';
+    final path = frag.split('?').first;
+    return path.replaceFirst(RegExp(r'^/+'), '').split('/').first;
+  }
+
+  /// Query value from the hash (`#/?app=smartgen` or `#/boards?app=…`).
+  static String? _hashQuery(String key) {
+    final frag = Uri.base.fragment.trim();
+    if (frag.isEmpty || !frag.contains('?')) return null;
+    final q = frag.substring(frag.indexOf('?') + 1);
+    return Uri.splitQueryString(q)[key];
   }
 
   String _ago(DateTime t) {
@@ -517,31 +572,48 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     if (!mounted) return;
     if (!ok) {
       // R34: home is Google whether or not the server answered, so there is no
-      // offline start page to swap in.
-      return;
+      // offline start page to swap in. Still restore local History / active chat
+      // so a real reload keeps the conversation (GitHub Pages has no /api).
+      await _loadLocalHistory(restoreLatest: true);
+    } else {
+      // Default selection: one model per provider, so every card carries a distinct colour.
+      final seen = <String>{};
+      final live = <String>[
+        for (final m in ModelRoster.allModels.where((m) => !m.isMedia))
+          if (seen.add(m.provider)) m.id,
+      ];
+      setState(() {
+        _selByCat[ModelCategory.general] = live.take(6).toList();
+      });
+      await _reloadHistory(restoreLatest: true);
+      // Merge any locally-saved sessions the server does not know about.
+      await _loadLocalHistory(restoreLatest: _tickerItems.isEmpty);
     }
-    // Default selection: one model per provider, so every card carries a distinct colour.
-    final seen = <String>{};
-    final live = <String>[
-      for (final m in ModelRoster.allModels.where((m) => !m.isMedia))
-        if (seen.add(m.provider)) m.id,
-    ];
-    setState(() {
-      _selByCat[ModelCategory.general] = live.take(6).toList();
-    });
-    await _reloadHistory(restoreLatest: true);
-    // Deep links used by the launcher and the screenshot tour: ?ask=...&mode=research
+    // Deep links (launcher / screenshot tour / playtests). Must run on static
+    // hosting too — GitHub Pages never gets a roster, so these used to be skipped.
     final qp = Uri.base.queryParameters;
     if (qp['mode'] != null) {
       _mode = AskMode.values.firstWhere((m) => m.wire == qp['mode'], orElse: () => AskMode.chat);
     }
-    if (qp['ask'] != null && qp['ask']!.trim().isNotEmpty) _onSendPrompt(qp['ask']!);
-    // ?app=smartgen|market|themes|premium|music|files|consensus — open a
-    // surface directly. Used by the screenshot pass and as phone shortcuts.
-    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps'};
-    final app = qp['app'];
+    // Re-apply ?cat= after History restore so media asks are not stolen by Home.
+    final catQ = qp['cat'];
+    if (catQ != null) {
+      _activeCategory = ModelCategory.values.firstWhere((c) => c.name == catQ, orElse: () => _activeCategory);
+    }
+    if (qp['ask'] != null && qp['ask']!.trim().isNotEmpty) unawaited(_onSendPrompt(qp['ask']!));
+    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps', 'docs', 'gallery'};
+    final app = qp['app'] ?? _hashQuery('app');
     if (app != null && openable.contains(app)) {
       setState(() => _activeDrawer = app);
+    } else {
+      final fragPath = _hashPath();
+      if (fragPath == 'boards' || fragPath == 'smartgen' || fragPath == 'projects') {
+        setState(() => _activeDrawer = 'smartgen');
+      }
+    }
+    final sgBoot = qp['sg'] ?? _hashQuery('sg');
+    if (sgBoot == 'canvas' || sgBoot == 'genie') {
+      setState(() => _smartGenView = sgBoot!);
     }
     if (_tickerItems.isNotEmpty) {
       setState(() {
@@ -616,14 +688,15 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       if (r.status == 'error') return;
       final prev = _tickerItems.where((t) => t.modelDef.id == mid).toList();
       final waiting = r.status == 'pending';
-      final keepIsolated = prev.isNotEmpty && prev.first.isIsolated;
       items.add(TickerItem(
         modelDef: def,
         relativeTime: restored ? _ago(j.created) : 'just now',
-        summary: r.essence.isNotEmpty ? r.essence : r.text.split('\n').first,
+        // Not `.split('\n').first` — that silently dropped everything after the
+        // first newline. The row ellipsis truncates VISIBLY, which is the
+        // difference between a shortened summary and a missing one.
+        summary: r.essence.isNotEmpty ? r.essence : r.text.trim(),
         isStreaming: waiting,
-        isIsolated: keepIsolated,
-        conversation: keepIsolated
+        conversation: prev.isNotEmpty && prev.first.isIsolated
             ? prev.first.conversation
             : [
                 TickerMessage(id: '${j.id}_u', sender: 'user', text: j.prompt, timestamp: j.created),
@@ -665,8 +738,13 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         await fs.addBytes(n, Uint8List.fromList(utf8.encode('Sample: $n')), 'files');
       }
     }
-    final ks = SgStore.instance;
+    final ks = KanbanStore.instance;
     await ks.init();
+    if (ks.allCards.isEmpty) {
+      for (final (t, n) in [('Draft launch post', 'Two lines, one image'), ('Book venue', 'Call Friday'), ('Pick font', 'Instrument Sans vs Satoshi'), ('Shoot b-roll', 'Golden hour'), ('Fix invoice', 'Send by Monday')]) {
+        await ks.edit(ks.add(0), title: t, notes: n);
+      }
+    }
     if (!mounted) return;
     final now = DateTime.now();
     setState(() {
@@ -683,6 +761,206 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     _localHistorySessions = {};
   }
 
+  // Static hosting (GitHub Pages) has no /api/history. Persist Home chat
+  // locally so a real reload (no ?fresh=1) keeps the conversation + History.
+  static const String _kLocalHistKey = 'collider_local_history_v1';
+  static const String _kActiveChatKey = 'collider_active_chat_v1';
+
+  Future<void> _persistLocalHistory() async {
+    if (_incognito || !_autosave) return;
+    try {
+      final payload = {
+        'global': [for (final s in _globalHistorySessions) if (!s.id.startsWith('seed')) s.toJson()],
+        'local': {
+          for (final e in _localHistorySessions.entries)
+            e.key: [for (final s in e.value) if (!s.id.startsWith('seed')) s.toJson()],
+        },
+      };
+      await SyncedPrefs.setString(_kLocalHistKey, jsonEncode(payload));
+      final active = {
+        'prompt': _currentPrompt,
+        'promptTime': _promptTime?.toIso8601String(),
+        'items': [
+          for (final t in _tickerItems)
+            {
+              'modelId': t.modelDef.id,
+              'relativeTime': t.relativeTime,
+              // Prefer real summary; fall back to last message / prompt so a
+              // reload mid-Thinking still shows the conversation on Home.
+              'summary': t.summary.trim().isNotEmpty
+                  ? t.summary
+                  : (t.conversation.isNotEmpty ? t.conversation.last.text : _currentPrompt),
+              'messages': [for (final m in t.conversation) m.toJson()],
+            },
+        ],
+      };
+      await SyncedPrefs.setString(_kActiveChatKey, jsonEncode(active));
+    } catch (_) {}
+  }
+
+  Future<void> _loadLocalHistory({bool restoreLatest = false}) async {
+    try {
+      final raw = await SyncedPrefs.getString(_kLocalHistKey);
+      if (raw != null && raw.isNotEmpty) {
+        final j = jsonDecode(raw);
+        if (j is Map) {
+          final global = <ConversationHistorySession>[
+            for (final s in (j['global'] as List?) ?? const [])
+              if (s is Map) ConversationHistorySession.fromJson(Map<String, dynamic>.from(s)),
+          ];
+          final local = <String, List<ConversationHistorySession>>{};
+          final loc = j['local'];
+          if (loc is Map) {
+            loc.forEach((k, v) {
+              if (v is! List) return;
+              local[k.toString()] = [
+                for (final s in v)
+                  if (s is Map) ConversationHistorySession.fromJson(Map<String, dynamic>.from(s)),
+              ];
+            });
+          }
+          if (!mounted) return;
+          setState(() {
+            _globalHistorySessions = [..._seedHist, ...global];
+            _localHistorySessions = local;
+          });
+        }
+      }
+      if (!restoreLatest || _tickerItems.isNotEmpty) return;
+      final activeRaw = await SyncedPrefs.getString(_kActiveChatKey);
+      if (activeRaw == null || activeRaw.isEmpty) {
+        // Fall back: restore latest History session onto Home.
+        if (_globalHistorySessions.isNotEmpty) {
+          setState(() => _restoreActiveFromSession(_globalHistorySessions.first));
+        }
+        return;
+      }
+      final a = jsonDecode(activeRaw);
+      if (a is! Map) return;
+      final items = <TickerItem>[];
+      for (final it in (a['items'] as List?) ?? const []) {
+        if (it is! Map) continue;
+        final mid = it['modelId'] as String? ?? '';
+        final def = ModelRoster.byId(mid);
+        if (def == null) continue;
+        items.add(TickerItem(
+          modelDef: def,
+          relativeTime: it['relativeTime'] as String? ?? '',
+          summary: it['summary'] as String? ?? '',
+          conversation: [
+            for (final m in (it['messages'] as List?) ?? const [])
+              if (m is Map) TickerMessage.fromJson(Map<String, dynamic>.from(m)),
+          ],
+        ));
+      }
+      if (!mounted) return;
+      setState(() {
+        _currentPrompt = a['prompt'] as String? ?? '';
+        final pt = a['promptTime'] as String?;
+        _promptTime = pt == null ? null : DateTime.tryParse(pt);
+        if (items.isNotEmpty) {
+          // Ensure collapsed cards show text even when summary was blank.
+          _tickerItems = [
+            for (final t in items)
+              t.summary.trim().isNotEmpty
+                  ? t
+                  : t.copyWith(
+                      summary: t.conversation.isNotEmpty
+                          ? t.conversation.last.text
+                          : (a['prompt'] as String? ?? ''),
+                    ),
+          ];
+          // Keep restored models selected so the Home ticker filter shows them.
+          // Do not override an explicit ?cat= deep link (media gen playtests).
+          final ids = [for (final t in _tickerItems) t.modelDef.id];
+          if (ids.isNotEmpty) {
+            _selByCat[ModelCategory.general] = [
+              ...ids,
+              for (final id in _selByCat[ModelCategory.general]!)
+                if (!ids.contains(id)) id,
+            ].take(9).toList();
+            final catQ = Uri.base.queryParameters['cat'];
+            if (catQ == null || catQ.isEmpty) {
+              _activeCategory = ModelCategory.general;
+            }
+          }
+          // Open the first thread so messages + replies are visible after reload.
+          final openId = _tickerItems.firstWhere(
+            (t) => t.conversation.isNotEmpty,
+            orElse: () => _tickerItems.first,
+          ).modelDef.id;
+          _expandedModelIds
+            ..clear()
+            ..add(openId);
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _restoreActiveFromSession(ConversationHistorySession session) {
+    final ids = session.modelIds.isNotEmpty
+        ? session.modelIds
+        : [if (session.targetModelId != null) session.targetModelId!];
+    final items = <TickerItem>[];
+    if (ids.isEmpty) {
+      final mid = _selectedModelIds.isNotEmpty ? _selectedModelIds.first : null;
+      final def = mid == null ? null : ModelRoster.byId(mid);
+      if (def != null) {
+        items.add(TickerItem(
+          modelDef: def,
+          relativeTime: session.relativeTime,
+          summary: session.summary,
+          conversation: session.messages,
+        ));
+      }
+    } else {
+      for (final mid in ids) {
+        final def = ModelRoster.byId(mid);
+        if (def == null) continue;
+        final local = _localHistorySessions[mid];
+        final msgs = (local != null && local.isNotEmpty)
+            ? local.first.messages
+            : session.messages;
+        items.add(TickerItem(
+          modelDef: def,
+          relativeTime: session.relativeTime,
+          summary: session.summary,
+          conversation: msgs,
+        ));
+      }
+    }
+    if (items.isEmpty) return;
+    _currentPrompt = session.title;
+    _promptTime = session.timestamp;
+    _tickerItems = [
+      for (final t in items)
+        t.summary.trim().isNotEmpty
+            ? t
+            : t.copyWith(
+                summary: t.conversation.isNotEmpty ? t.conversation.last.text : session.title,
+              ),
+    ];
+    final restoredIds = [for (final t in _tickerItems) t.modelDef.id];
+    if (restoredIds.isNotEmpty) {
+      _selByCat[ModelCategory.general] = [
+        ...restoredIds,
+        for (final id in _selByCat[ModelCategory.general]!)
+          if (!restoredIds.contains(id)) id,
+      ].take(9).toList();
+      final catQ = Uri.base.queryParameters['cat'];
+      if (catQ == null || catQ.isEmpty) {
+        _activeCategory = ModelCategory.general;
+      }
+    }
+    final openId = _tickerItems.firstWhere(
+      (t) => t.conversation.isNotEmpty,
+      orElse: () => _tickerItems.first,
+    ).modelDef.id;
+    _expandedModelIds
+      ..clear()
+      ..add(openId);
+  }
+
   void _initializeBrowserTabs() {
     // One user tab; research sources are added as tabs when a question uses the web.
     _browserTabs = [
@@ -695,6 +973,15 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   bool get _anythingOpen => _browserOpen || _settingsOpen || _zoomedMessage != null || _localHistoryModel != null || _activeDrawer != null || _isMobileSideNavOpen || _genOptionsOpen;
   void _escape() {
     if (!mounted) return;
+    // Smart Gen nested routes (Board menu, views, card, …) pop first — never
+    // close the whole Smart Gen surface while an inner screen is open.
+    if (_activeDrawer == 'smartgen') {
+      final nav = plankaNavigatorKey.currentState;
+      if (nav != null && nav.canPop()) {
+        nav.pop();
+        return;
+      }
+    }
     setState(() {
       if (_browserOpen) {
         _browserOpen = false;
@@ -745,7 +1032,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       _closeAllPanes();
       _settingsOpen = false; // peers replace each other
       _activeDrawer = targetDrawer;
-      _isComposerSummoned = (targetDrawer == null);
+      if (targetDrawer != null) _isComposerSummoned = false; // tuck when leaving home; never auto-summon
       if (targetDrawer == 'themes') {
         _savedThemeBeforePreview = _currentTheme;
       }
@@ -771,9 +1058,12 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       _zoomedModelDef = null;
       _localHistoryModel = null;
       _isMobileSideNavOpen = false;
+      // Theme Gallery / Premium: a second tap must not dismiss without Set.
+      // Only Set, Back, or Esc close those surfaces (David t465u).
+      if (wasOpen && (id == 'themes' || id == 'premium')) return;
       _settingsOpen = false;
       _activeDrawer = null;
-      if (wasOpen) return; // tapping the open peer's button closes it
+      if (wasOpen) return; // other peers still toggle closed
       if (id == 'settings') {
         _settingsOpen = true;
       } else {
@@ -817,7 +1107,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     return null;
   }
 
-  ModelPill _pill(TickerItem item, {required double elevation, bool pane = false}) => ModelPill(
+  ModelPill _pill(TickerItem item, {required double elevation, bool pane = false, bool groupEdge = false}) => ModelPill(
+        groupEdge: groupEdge,
         key: ValueKey('${pane ? 'pane' : 'card'}-${item.modelDef.id}'),
         item: item,
         pane: pane,
@@ -864,45 +1155,11 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// R09: "row count 1, 2 or 3." A slot is sized for a model name plus a
   /// wrapped one-line summary; longer answers scroll behind the edge fade.
   static const int _maxTickerRows = 4; // four shown, the rest scroll (v8.6)
-  /// v9.1.7 (#6/#7): under a tall pane the ticker docks in the band above the
-  /// composer with two rows showing; the rest still scroll.
-  static const int _dockedTickerRows = 2;
-  /// Panes tall enough to cover the ticker. Each one ends above the dock band.
-  bool _premiumCovered = false;
-  // While Premium materializes, Plane 0 keeps the wallpaper David had: the
-  // market previews its first theme at once, and swapping Plane 0 to it
-  // flashed the dark loading fallback.
-  WallpaperTheme get _plane0Theme => _activeDrawer == 'premium' ? _savedThemeBeforePreview : _currentTheme;
-  Timer? _premiumCoverTimer;
-  bool _premiumCovers() {
-    if (_premiumCovered) return true;
-    _premiumCoverTimer ??= Timer(const Duration(milliseconds: 650), () {
-      if (!mounted) return;
-      _premiumCoverTimer = null;
-      if (_activeDrawer == 'premium') setState(() => _premiumCovered = true);
-    });
-    return false;
-  }
-  // v9.1.7 (CPane): the ticker docks under EVERY pane, built once here.
-  bool get _tallPaneOpen => _browserOpen || _settingsOpen || _activeDrawer != null;
-  final GlobalKey _composerKey = GlobalKey();
-  /// Distance from the screen bottom to just above the composer. Measured
-  /// after layout. The ticker may sit behind a pane; the composer may not.
-  double _dockBand = 0;
-  // v9.1.7 (CPane): the one bottom reserve every pane inherits. It is at
-  // least the composer, so a focused pane ends above the bar.
-  /// The home composer sends a message. It has no job on another surface, so
-  /// those screens do not show it and do not reserve its band.
-  bool get _composerVisible => !_tallPaneOpen;
-  double get _paneReserve => _composerVisible ? math.max(_dockBand, 110.0) : 78.0;
-  void _measureDockBand() {
-    final box = _composerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize || box.size.height < 1) return;
-    final h = MediaQuery.sizeOf(context).height;
-    // 12px of wallpaper between the pane's bottom edge and the composer.
-    final band = (h - box.localToGlobal(Offset.zero).dy + 12).clamp(0.0, h * 0.5);
-    if ((band - _dockBand).abs() > 1) setState(() => _dockBand = band);
-  }
+  static const double _rowSlot = 92;
+
+  /// The category strip that closes the window, with its gap.
+  static const double _chipStripHeight = 0;
+
   /// The composer needs more room than a ticker row, so it gets the full
   /// floatable width and keeps it in every state: summoning it must not
   /// resize it (that was the composer growing huge over the expanded card).
@@ -915,10 +1172,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
   /// The tray takes what the ticker leaves, so the wallpaper still reads at
   /// the top of the screen when it is open (R36).
-  // v9.1.7 (#122): the opened conversation takes the open wallpaper above
-  // the ticker (it was 30 %, about one message under the header and tools);
-  // the tray is Flexible in the column, so it never runs under the top edge.
-  double get _trayHeight => (MediaQuery.sizeOf(context).height * 0.58).clamp(160.0, 600.0);
+  double get _trayHeight => (MediaQuery.sizeOf(context).height * 0.30).clamp(160.0, 340.0);
 
   /// Real elevation: a tight contact shadow grounds the plane, a wide ambient
   /// one lifts it off the wallpaper, and a faint white bounce says light is
@@ -951,9 +1205,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// Keeps the named category strip aligned with the paged ticker above it.
   late final ScrollController _catLabelCtl = ScrollController();
   final Map<ModelCategory, ScrollController> _tickerScroll = {for (final c in ModelCategory.values) c: ScrollController()};
-  // One attached scroll view per controller: reading .position with two
-  // attached throws in build (the grey-slab root cause, 9.1.6e).
-  bool _one(ScrollController c) => c.positions.length == 1;
 
   void _toggleSelect(ModelCategory c, String id) {
     setState(() {
@@ -968,20 +1219,13 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
   // Restored v8.6 (9f839b7): the rail is one row per model in the category,
   // answered or not, so every model can be seen and toggled.
-  List<TickerItem> _tickerRows(ModelCategory c) {
-    final rows = [
-      for (final m in ModelRoster.forCategory(c))
-        _tickerItems.firstWhere(
-          (t) => t.modelDef.id == m.id,
-          orElse: () => TickerItem(modelDef: m, relativeTime: '', summary: '', conversation: const []),
-        ),
-    ];
-    // R41: isolated models are a second block, after the shared query, so one
-    // hairline separates them. Roster order is kept inside each block.
-    final shared = [for (final t in rows) if (!t.isIsolated) t];
-    final isolated = [for (final t in rows) if (t.isIsolated) t];
-    return [...shared, ...isolated];
-  }
+  List<TickerItem> _tickerRows(ModelCategory c) => [
+        for (final m in ModelRoster.forCategory(c))
+          _tickerItems.firstWhere(
+            (t) => t.modelDef.id == m.id,
+            orElse: () => TickerItem(modelDef: m, relativeTime: '', summary: '', conversation: const []),
+          ),
+      ];
 
   /// Long-press on a ticker row: its context menu (tap outside closes it).
   void _rowMenu(ModelCategory c, TickerItem item) {
@@ -1036,14 +1280,16 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     );
   }
 
-  Widget _tickerRow(ModelCategory c, TickerItem item, double elevation) {
+  Widget _tickerRow(ModelCategory c, TickerItem item, double elevation,
+      {bool groupEdge = false}) {
     final selected = _selByCat[c]!.contains(item.modelDef.id);
     final hasAnswer = item.conversation.isNotEmpty || item.isStreaming;
-    final pill = _pill(item, elevation: elevation);
+    final pill = _pill(item, elevation: elevation, groupEdge: groupEdge);
     final card = hasAnswer
         ? pill
         : ModelPill(
             key: ValueKey('card-${item.modelDef.id}'),
+            groupEdge: groupEdge,
             item: item,
             elevation: elevation,
             isExpanded: false,
@@ -1083,7 +1329,13 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         padding: EdgeInsets.only(top: 6),
         child: Text(
           'Nothing here yet',
-          style: appFont(fontSize: 11, height: 1.3, fontWeight: FontWeight.w500, color: const Color(0x8AFFFFFF)),
+          style: TextStyle(
+            fontFamily: 'GoogleSansFlex',
+            fontSize: 11,
+            height: 1.3,
+            fontWeight: FontWeight.w500,
+            color: Color(0x8AFFFFFF),
+          ),
         ),
       );
     }
@@ -1103,36 +1355,18 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
             physics: const BouncingScrollPhysics(),
             itemCount: rows.length,
             separatorBuilder: (_, __) => const SizedBox(height: 6),
-            itemBuilder: (_, i) {
-              final row = _tickerRow(c, rows[i], rows.length <= 1 ? 1.0 : 1.0 - i / (rows.length - 1));
-              // Hairline where the shared block ends and the isolated block
-              // starts (feat/ticker-isolation-and-budget). No label.
-              final split = i > 0 && rows[i].isIsolated && !rows[i - 1].isIsolated;
-              if (!split) return row;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    height: 1,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: [
-                        Colors.white.withValues(alpha: 0),
-                        Colors.white.withValues(alpha: 0.16),
-                        Colors.white.withValues(alpha: 0),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  row,
-                ],
-              );
-            },
+            // A card starts a new group when the card above it has a different
+            // isolation state. R41: isolated models are out of the shared query,
+            // not off — so they are set apart, never dimmed.
+            itemBuilder: (_, i) => _tickerRow(
+              c,
+              rows[i],
+              rows.length <= 1 ? 1.0 : 1.0 - i / (rows.length - 1),
+              groupEdge: i > 0 && rows[i].isIsolated != rows[i - 1].isIsolated,
+            ),
           ),
           ),
-          if (rows.length > 3 && _one(sc) && sc.position.maxScrollExtent > 0)
+          if (rows.length > 3 && sc.positions.length == 1 && sc.position.maxScrollExtent > 0)
             Positioned(
               right: 2,
               bottom: 2,
@@ -1140,7 +1374,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 child: AnimatedBuilder(
                   animation: sc,
                   builder: (_, __) {
-                    final p = _one(sc) && sc.position.maxScrollExtent > 0
+                    final p = sc.positions.length == 1 && sc.position.maxScrollExtent > 0
                         ? (sc.offset / sc.position.maxScrollExtent).clamp(0.0, 1.0)
                         : 0.0;
                     final more = 1 - p;
@@ -1202,15 +1436,12 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   bool _isErr(String t) => t.startsWith('Error: ') || _errTexts.contains(t);
 
   Future<void> _directConsensus(String prompt) async {
-    // R41: a direct reply takes that model out of the shared query. The score
-    // and the line count only the models still on it.
-    final shared = [for (final t in _tickerItems) if (!t.isIsolated) t];
     final answers = [
-      for (final t in shared)
+      for (final t in _tickerItems)
         if (t.conversation.isNotEmpty && t.conversation.last.sender == 'model' && !_isErr(t.conversation.last.text))
           (t.modelDef.label, t.conversation.last.text),
     ];
-    final total = shared.length;
+    final total = _tickerItems.length;
     if (answers.isEmpty) {
       setState(() {
         _isConsensusGenerating = false;
@@ -1228,52 +1459,69 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       // produced which response, because source identity is not an input it
       // uses — need and intent are derived from the prompt, and the responses
       // are read against that.
+      // Consensus agent 1 — MiniMax M3.1 Flash (headcount / groups).
       final judge = await MediaGen.instance.consensus([
         {
           'role': 'system',
-          'content': 'You are the Collider consensus recorder. Several models each independently '
+          'content': 'You are Collider Consensus Agent 1 (recorder). Several models each independently '
               'answered one message. You record what is there. You do not advise, rank, or evaluate '
-              'correctness.\n\n'
+              'correctness. You do NOT count logical chains — another agent does that.\n\n'
               'Work in this order.\n'
               '1. From the user message, derive the need and the intent.\n'
               '2. For each response, simplify it to its base minimal distinction or sentiment: the '
               'actionable portion that serves the derived need.\n'
               '3. Group the responses by that sentiment. Resolve democratically: the sentiment with '
-              'the most members is the consensus.\n'
-              '4. Count the logical chain depth of each response. A logical chain is a sequential '
-              'clarification or simplification that extends logic and serves the need. An explicit '
-              'chain reads until the next clause is not logically dependent on the previous. '
-              'Implicit chains count too: a definition, statement, or narrative element that '
-              'directly supports a logical conclusion, evidentiary after the point or preemptive '
-              'before it. A technical definition standing alone never extends beyond 1 however many '
-              'appear; it must attach to a larger logical point to extend. An apparent split is '
-              'clarification and counts as the same chain. There is one prompt, one chain; anything '
-              'outside that is ad libbing and does not count. Do not count words or characters, and '
-              'do not use keyword or regex counting. Count meaning.\n'
-              '5. Report the maximum chain length for each response.\n\n'
+              'the most members is the consensus.\n\n'
               'Answer with exactly these lines and nothing else. Do not add commentary.\n'
               'RATIO: <count of responses in the winning group>/<total responses>\n'
               'SUMMARY: <the winning sentiment copied verbatim from a member response>\n'
               'Then one GROUP line per sentiment group, in order of size, largest first:\n'
-              'GROUP: <sentiment> = <response number>, <response number>\n'
-              'Then one CHAIN line per response:\n'
-              'CHAIN: <response number> = <chain count> chains, max <max length>\n'
-              'Then one final line:\n'
-              'CONSENSUS_CHAIN: <chain count> chains, max <the largest max length among its members>'
+              'GROUP: <sentiment> = <response number>, <response number>'
         },
         {
           'role': 'user',
           'content': 'MESSAGE\n$prompt\n\nRESPONSES (${answers.length})\n${[for (var i = 0; i < answers.length; i++) '--- ${i + 1} ---\n${answers[i].$2}'].join('\n\n')}'
         },
       ]);
+      // Consensus agent 2 — NVIDIA DeepSeek 4.1 Flash (logical / link chain analysis).
+      String chainsJudge = '';
+      try {
+        chainsJudge = await MediaGen.instance.logicalChains([
+          {
+            'role': 'system',
+            'content': 'You are Collider Consensus Agent 2 (logical chain analysis). Count logical '
+                'chain depth in each numbered response. A logical chain is a sequential clarification '
+                'or simplification that extends logic and serves the need. An explicit chain reads '
+                'until the next clause is not logically dependent on the previous. Implicit chains '
+                'count too: a definition, statement, or narrative element that directly supports a '
+                'logical conclusion. A technical definition standing alone never extends beyond 1; '
+                'it must attach to a larger logical point to extend. Do not count words or characters. '
+                'Count meaning.\n\n'
+                'Answer with exactly these lines and nothing else.\n'
+                'Then one CHAIN line per response:\n'
+                'CHAIN: <response number> = <chain count> chains, max <max length>\n'
+                'Then one final line:\n'
+                'CONSENSUS_CHAIN: <chain count> chains, max <the largest max length among consensus members>'
+          },
+          {
+            'role': 'user',
+            'content': 'MESSAGE\n$prompt\n\nRESPONSES (${answers.length})\n${[for (var i = 0; i < answers.length; i++) '--- ${i + 1} ---\n${answers[i].$2}'].join('\n\n')}\n\n'
+                'AGENT_1_RECAP\n$judge'
+          },
+        ]);
+      } catch (_) {
+        // Agent 2 failure must not wipe Agent 1's headcount — leave chains empty.
+        chainsJudge = '';
+      }
       final ratioMatch = RegExp(r'RATIO:\s*(\d+)\s*/\s*(\d+)').firstMatch(judge);
       final line = RegExp(r'^SUMMARY:\s*(.+)$', multiLine: true).firstMatch(judge)?.group(1)?.trim() ?? judge.split('\n').first;
       // Every line carrying the label, not just the first one. A single-row
       // regex silently drops the rest of the table, which is how 3 of 4 chain
       // rows disappeared once already.
       final groups = _fieldLines(judge, 'GROUP');
-      final chains = _fieldLines(judge, 'CHAIN');
-      final consensusChain = _fieldLines(judge, 'CONSENSUS_CHAIN');
+      final chainSrc = chainsJudge.isNotEmpty ? chainsJudge : judge;
+      final chains = _fieldLines(chainSrc, 'CHAIN');
+      final consensusChain = _fieldLines(chainSrc, 'CONSENSUS_CHAIN');
       if (!mounted) return;
       setState(() {
         _isConsensusGenerating = false;
@@ -1295,7 +1543,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      final msg = friendlyErrorMessage(e).replaceFirst('This model', 'The consensus recorder');
+      final msg = friendlyErrorMessage(e);
       setState(() {
         _isConsensusGenerating = false;
         // A failure is not a score.
@@ -1308,19 +1556,39 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
   bool get _mediaStageOn => _activeCategory.isMedia && (_mediaGens[_activeCategory]?.isNotEmpty ?? false);
 
-  Widget _buildMediaStage() => MediaStageContent(
-        key: ValueKey('media-${_activeCategory.name}'),
-        items: _mediaGens[_activeCategory]!,
-        onRemix: (p) => _restoreText.value = p,
-        onNotice: _notice,
-        onOptions: () => setState(() => _genOptionsOpen = true),
+  Widget _buildMediaStage() {
+    final items = _mediaGens[_activeCategory]!;
+    // Phone portrait: stacked MediaTicker keeps the generated image on-screen.
+    // Wide layouts keep the Figma side-panel stage.
+    final narrow = MediaQuery.sizeOf(context).width < 768;
+    if (narrow) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: MediaTicker(
+            key: ValueKey('media-${_activeCategory.name}'),
+            items: items,
+            onRemix: (p) => _restoreText.value = p,
+            onNotice: _notice,
+          ),
+        ),
       );
+    }
+    return MediaStageContent(
+      key: ValueKey('media-${_activeCategory.name}-wide'),
+      items: items,
+      onRemix: (p) => _restoreText.value = p,
+      onNotice: _notice,
+      onOptions: () => setState(() => _genOptionsOpen = true),
+    );
+  }
 
   Widget _buildTicker() {
     final idx = _tickerOrder.indexOf(_activeCategory);
-    if (_one(_catPager) && _catPager.page != null && (_catPager.page!.round() != idx) && !_catPager.position.isScrollingNotifier.value) {
+    if (_catPager.positions.length == 1 && _catPager.page != null && (_catPager.page!.round() != idx) && !_catPager.position.isScrollingNotifier.value) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_one(_catPager)) _catPager.animateToPage(idx, duration: VMotion.base, curve: Curves.easeOutCubic);
+        if (_catPager.positions.length == 1) _catPager.animateToPage(idx, duration: VMotion.base, curve: Curves.easeOutCubic);
       });
     }
     // The window owns the height (R08: 40% ceiling, one fixed height in every
@@ -1348,38 +1616,67 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// Plain-word name for a category tab comes from [ModelCategoryX.label],
   /// so the tab strip and the roster can never drift apart.
 
-  /// GLM ticker (R08). A centred column, at most 40% of the screen, on its own
-  /// layer under every pane. Nothing above it reserves a band for it.
+  /// The ticker window (R08). Dock width, centred, air on every side, and a
+  /// height that never passes 40% of the screen, whatever is open.
+  ///
+  /// The 40% is a ceiling rather than a target: the window is as tall as the
+  /// pinned row, the visible rows and the category strip need, so a ticker
+  /// holding one model is a small window instead of a slab (which is what the
+  /// old fixed 62%-of-the-screen block was). One width, one ceiling, every
+  /// state, so opening a card or the composer cannot resize the room.
   Widget _buildTickerWindow() {
-    final rows = _tickerRows(_activeCategory);
-    if (rows.isEmpty && _consensusSummary.trim().isEmpty) return const SizedBox.shrink();
-    final order = _tickerOrder;
+    // v9.1.3: no consensus bubble until it has words.
+    final showConsensus = !_activeCategory.isMedia && _tickerItems.isNotEmpty && _consensusSummary.trim().isNotEmpty;
+    // R09: the window shows one, two or three rows. A slot is sized for a model
+    // name plus a wrapped one-line summary; anything longer scrolls behind the
+    // edge fade and the chevron.
+    final rowCount = _tickerRows(_activeCategory).length;
+    // v9.1.2: nothing asked yet -> nothing drawn, just the wallpaper.
+    if (rowCount == 0 && !showConsensus) return const SizedBox.shrink();
+    final visible = rowCount.clamp(1, _maxTickerRows);
     final window = SizedBox(
-      width: math.min(260, MediaQuery.sizeOf(context).width - 48),
+      // v9.1.2: chat bubbles span the screen like the reference.
+      // v9.1.6 (approved app-11): rows sit right of the side rail.
+      width: math.min(MediaQuery.sizeOf(context).width - 128, 520), // narrowed (not shifted) to clear the floating rail
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: _tickerHeight),
-        child: GlmTickerColumn(
-          items: rows,
-          openId: _expandedModelIds.isEmpty ? null : _expandedModelIds.first,
-          onOpen: _onTogglePill,
-          consensusTitle: _consensusRatio.trim().isEmpty ? 'Consensus' : _consensusRatio,
-          consensusLine: _isConsensusGenerating ? 'Comparing answers' : (_consensusSummary.trim().isEmpty ? 'Where the models agree' : _consensusSummary),
-          onConsensus: () => setState(() => _activeDrawer = 'consensus'),
-          activeIds: _selectedModelIds.toSet(),
-          onToggle: (id) => _toggleSelect(_activeCategory, id),
-          categoryLabel: _activeCategory.label,
-          falloff: _otherSurfaceFocused,
-          onCategorySwipe: (dir) {
-            final i = order.indexOf(_activeCategory);
-            setState(() {
-              _activeCategory = order[(i + dir + order.length) % order.length];
-              _expandedModelIds.clear();
-            });
-          },
+        child: _windowSurface(
+          bare: true,
+          padding: const EdgeInsets.fromLTRB(VSpace.xs - 2, VSpace.xs - 2, VSpace.xs - 2, VSpace.xs - 2),
+          child: CustomMultiChildLayout(
+            // Only the card list is elastic. The pinned row keeps its natural
+            // height (R16: the line is not cut off) and the category strip is
+            // fixed, so the window is exactly as tall as it needs to be and
+            // gives the height back to the 40% ceiling when it overflows.
+            delegate: _TickerWindowLayout(listSlots: visible * _rowSlot + _chipStripHeight),
+            children: [
+              LayoutId(
+                id: _TickerWindowLayout.pinned,
+                child: showConsensus
+                    ? ConsensusRow(
+                        score: _consensusRatio,
+                        summary: _consensusSummary,
+                        isGenerating: _isConsensusGenerating,
+                        onTap: () => _onTogglePill(_kConsensusId),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              LayoutId(id: _TickerWindowLayout.list, child: _buildTicker()),
+            ],
+          ),
         ),
       ),
     );
-    return IgnorePointer(ignoring: _isComposerSummoned, child: window);
+    // Bug 10: summoning the composer has to push the rest of the room back.
+    // The wallpaper falls out of focus in the depth-of-field plane above; what
+    // was missing was the resting ticker going quiet with it instead of
+    // sitting sharp and still taking taps behind the writing surface.
+    return AnimatedOpacity(
+      duration: VMotion.base,
+      curve: Curves.easeOutCubic,
+      opacity: _isComposerSummoned ? 1.0 : 1,
+      child: IgnorePointer(ignoring: _isComposerSummoned, child: window /* David: centred; the side rail floats over it, never offsets it */),
+    );
   }
 
   /// The one window that sits above the ticker.
@@ -1416,7 +1713,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// huge whenever an answer was expanded. It keeps one width now, in front of
   /// a frosted plane, and never inside the ticker's layout.
   Widget _buildComposer() => SizedBox(
-        key: _composerKey,
         width: _composerWidth,
         child: _windowSurface(
           bare: true,
@@ -1424,7 +1720,11 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           child: FloatingPrompt(
             summoned: _isComposerSummoned,
             busy: _busy,
-            onSubmitPrompt: (text, files) => _onSendPrompt(text, files),
+            onSubmitPrompt: (text, files) async {
+              final a = await promptWithAttachments(text, files);
+              _sendImages = a.imageDataUris;
+              await _onSendPrompt(a.text, files);
+            },
             onSummon: () => setState(() {
               _closeAllPanes();
               _expandedModelIds.clear();
@@ -1441,6 +1741,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
             onOpenOptions: () => setState(() => _genOptionsOpen = true),
             restoreText: _restoreText,
             generateTick: _generateTick,
+            attachFile: _attachFile,
           ),
         ),
       );
@@ -1563,7 +1864,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       _tickerItems[i] = cur.copyWith(isStreaming: false, relativeTime: _clock(now), summary: text.split('\n').first,
           conversation: [...cur.conversation, TickerMessage(id: 'm$id${now.microsecondsSinceEpoch}', sender: 'model', text: text, timestamp: now)]);
     });
-    if (!error && !_qaAnswers) _summarise(id, text);
+    if (!error) _summarise(id, text);
   }
 
   /// The ticker line is a real one-line summary from the Consensus Agent
@@ -1571,7 +1872,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// only until the summary lands, or if the agent cannot be reached.
   Future<void> _summarise(String id, String text) async {
     try {
-      final s = await MediaGen.instance.consensus([
+      final s = await MediaGen.instance.summary([
         {'role': 'system', 'content': 'Summarise the reply in ONE plain sentence of at most 14 words. No preamble, no quotes, no markdown.'},
         {'role': 'user', 'content': text.length > 6000 ? text.substring(0, 6000) : text},
       ]);
@@ -1588,16 +1889,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   }
 
   static String _clock(DateTime t) => '${(t.hour % 12 == 0 ? 12 : t.hour % 12)}:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
-
-  /// QA builds only (COLLIDER_QA_UNLOCK + ?qa_answers=1): a test-only answer
-  /// source, so threads and History can be checked without model calls.
-  /// Compiled out of the live build.
-  static bool get _qaAnswers => ThemePackStore.qaUnlockAll && Uri.base.queryParameters['qa_answers'] == '1';
-  int _qaTurn = 0;
-  Future<String> _qaReply(String id, String prompt) async {
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    return 'QA reply ${++_qaTurn} from ${ModelRoster.byId(id)?.label ?? id}: "$prompt"';
-  }
 
   Future<void> _onSendDirect(String prompt, List<String> models) async {
     final now = DateTime.now();
@@ -1624,15 +1915,34 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         for (final t in _tickerItems)
           if (!models.contains(t.modelDef.id)) t,
       ];
+      // Seed History immediately so a real reload (no ?fresh=1) keeps the prompt
+      // even while models are still Thinking.
+      if (_autosave && !_incognito) {
+        final sid = 'local_${now.microsecondsSinceEpoch}';
+        _globalHistorySessions = [
+          ConversationHistorySession(
+            id: sid,
+            title: prompt,
+            relativeTime: 'just now',
+            timestamp: now,
+            summary: prompt,
+            modelIds: models,
+            messages: [for (final t in _tickerItems) if (models.contains(t.modelDef.id)) ...t.conversation],
+          ),
+          ..._globalHistorySessions,
+        ];
+      }
     });
+    // Persist active chat + History before answers finish (static hosting reload).
+    // Await so a reload that follows send immediately still finds the chat.
+    if (_autosave && !_incognito) await _persistLocalHistory();
     await Future.wait([
       for (final id in models)
-        if (_qaAnswers) _qaReply(id, prompt).then((text) => _answer(id, text, false)) else
         MediaGen.instance.chat(id, [
           // No shared system prompt. Each model answers with its own house
           // behaviour; a single persona here flattened them into one voice.
-          for (final m in before[id]!) if (!_isErr(m.text)) {'role': m.sender == 'user' ? 'user' : 'assistant', 'content': m.text},
-          {'role': 'user', 'content': prompt},
+          for (final m in before[id]!) if (!_isErr(m.text)) <String, Object>{'role': m.sender == 'user' ? 'user' : 'assistant', 'content': m.text},
+          _userTurn(prompt),
         ]).then((text) => _answer(id, text, false), onError: (e) => _answer(id, e is MediaGenError ? e.reason : friendlyErrorMessage(e), true)),
     ]);
     if (!mounted) return;
@@ -1656,22 +1966,35 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         }
       }
     });
-    if (!_qaAnswers) await _directConsensus(prompt);
-    if (_qaAnswers && mounted) setState(() => _isConsensusGenerating = false);
+    if (_autosave && !_incognito) unawaited(_persistLocalHistory());
+    await _directConsensus(prompt);
   }
 
+  /// Images attached to the prompt being sent (data: URIs); the models get
+  /// them with the prompt (see MediaGen.runChain).
+  List<String> _sendImages = const [];
+
+  /// The user's turn: the prompt, plus its images when there are any.
+  Map<String, Object> _userTurn(String prompt) => _sendImages.isEmpty
+      ? {'role': 'user', 'content': prompt}
+      : {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': prompt},
+            for (final u in _sendImages) {'type': 'image_url', 'image_url': {'url': u}},
+          ],
+        };
+
   Future<void> _onSendPrompt(String prompt, [List<String> files = const []]) async {
-    // v9.1.7 (#127): the composer closes after every send (direct, media,
-    // QA and backend paths alike), not only on a tap on the wallpaper.
-    if (_isComposerSummoned && mounted) setState(() => _isComposerSummoned = false);
-    FocusManager.instance.primaryFocus?.unfocus();
+    // The Smart Gen hub's agent reads every message for something worth keeping.
+    MemexStore.instance.observe(prompt, source: 'chat');
     if (_activeCategory.isMedia) return _onSendMedia(prompt);
     final models = _selectedModelIds.where((id) {
       final d = ModelRoster.byId(id);
       return d != null && !d.isMedia;
     }).toList();
     if (models.isEmpty) return;
-    if (!ColliderApi.instance.online || _qaAnswers) {
+    if (!ColliderApi.instance.online) {
       // v8.3.1: every selected model is asked directly; one that cannot
       // answer shows its real error in its bubble.
       return _onSendDirect(prompt, models);
@@ -1713,8 +2036,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       await _reloadHistory();
     } catch (_) {
       // No backend (static hosting: /api answers 404) or the server dropped:
-      // fail quietly (v8.3, D41). The screen goes back to how it was, with
-      // no error text and no spinner left running.
+      // ask every selected model directly instead of wiping the prompt.
       if (!mounted) return;
       setState(() {
         _isConsensusGenerating = false;
@@ -1723,7 +2045,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         _promptTime = prevTime;
         _consensusRatio = prevRatio;
         _consensusSummary = prevSummary;
+        _busy = false;
       });
+      return _onSendDirect(prompt, models);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1813,8 +2137,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     final String? railKey = switch (surface) {
       ActiveWorkSurface.chat => _isMobileSideNavOpen ? _chatSection : null,
       ActiveWorkSurface.smartgen => _smartGenView,
-      ActiveWorkSurface.market => _marketCategory,
-      ActiveWorkSurface.themes => _activeDrawer == 'premium' ? 'premium' : (_activeDrawer == 'music' ? (_musicCollection == 'all' ? 'music' : 'music_$_musicCollection') : 'gallery'),
+      ActiveWorkSurface.market => _isMobileSideNavOpen ? 'search' : _marketCategory,
+      ActiveWorkSurface.themes => _activeDrawer == 'premium' ? 'premium' : (_activeDrawer == 'music' ? 'music' : 'gallery'),
       ActiveWorkSurface.browser => null,
       ActiveWorkSurface.files => _filesCategory,
     };
@@ -1832,7 +2156,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       children: [
         SideNavRail(
           surface: surface,
-          musicOpen: _activeDrawer == 'music',
           activeKey: railKey,
           compact: isMobile,
           onSelect: (key) {
@@ -1850,7 +2173,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                   if (key != 'new') _smartGenView = key;
                 });
               case ActiveWorkSurface.market:
-                {
+                if (key == 'search') {
+                  togglePanel(() {}, true);
+                } else {
                   setState(() {
                     _isMobileSideNavOpen = false;
                     _marketCategory = key;
@@ -1859,13 +2184,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
               case ActiveWorkSurface.themes:
                 setState(() {
                   _isMobileSideNavOpen = false;
-                  if (key.startsWith('music')) {
-                    _musicCollection = key == 'music' ? 'all' : key.substring(6);
-                    _activeDrawer = 'music';
-                  } else {
-                    _themeSection = key;
-                    _activeDrawer = key == 'gallery' ? 'themes' : key;
-                  }
+                  _themeSection = key;
+                  _activeDrawer = key == 'gallery' ? 'themes' : key;
                 });
               case ActiveWorkSurface.browser:
                 break;
@@ -1964,23 +2284,18 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   }
 
   bool get _otherSurfaceFocused => _settingsOpen || _browserOpen || (_activeDrawer != null) || _zoomedMessage != null || _localHistoryModel != null;
-  /// Black 38% behind a modal. The gallery is not in this set: its wallpaper
-  /// preview stays sharp and undimmed (R32).
-  bool get _cinemaDim {
-    if (_activeDrawer == 'themes') return false;
-    return _settingsOpen || _browserOpen || _activeDrawer != null || _zoomedMessage != null || _localHistoryModel != null;
-  }
-  /// Floor for home rows behind a focused pane. Farther rows add more on top
-  /// (see GlmTickerColumn.falloff), so the blur grows with distance and the
-  /// words stop being readable.
-  static const double _tickerBlur = 26;
-  /// The blur stays on the ticker rows only. Wrapping the whole column
-  /// (including the spacer above the rows) builds a full-screen layer, and
-  /// on web a pane's backdrop filter samples that layer. The spacer is
-  /// empty, so the sample is black and the glass paints as a solid slab
-  /// instead of the wallpaper.
   Widget _tickerGate(Widget child) {
-    return IgnorePointer(ignoring: _otherSurfaceFocused, child: child);
+    final off = _otherSurfaceFocused;
+    return IgnorePointer(
+      ignoring: off,
+      child: ImageFiltered(
+        enabled: off,
+        // v9.1.6: light enough that the rows stay clearly visible as rows
+        // (sigma 8 plus the surface's own blur erased them).
+        imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+        child: child,
+      ),
+    );
   }
 
   @override
@@ -1989,16 +2304,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   DateTime _swipeT = DateTime.now();
 
   Widget build(BuildContext context) {
-    if (_activeDrawer != 'premium') { _premiumCovered = false; _premiumCoverTimer?.cancel(); _premiumCoverTimer = null; }
     final surfaceSig = '$_activeDrawer|${_expandedModelIds.join(',')}|$_settingsOpen|$_browserOpen|$_zoomedMessage|$_localHistoryModel';
     if (surfaceSig != _lastSurfaceSig) { _lastSurfaceSig = surfaceSig; }
     _guardPreview();
-    // The composer is wider than a phone pane. Measure it after layout and
-    // keep the pane's bottom edge above it, or the + and send buttons sit on
-    // the pane's corners.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measureDockBand();
-    });
     // Max 9 active model rows filtered by active category with fallback
     var categoryPills = _tickerItems
         .where((it) => it.modelDef.categories.contains(_activeCategory) && _selectedModelIds.contains(it.modelDef.id))
@@ -2035,11 +2343,11 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
         // Tap outside the browser window: decided on the raw pointer, because
         // the page platform view swallows the gesture arena.
         if (_browserOpen && d.distance < 8) {
-          final box = InAppBrowserSheet.paneKey.currentContext?.findRenderObject() as RenderBox?;
+          final box = _browserKey.currentContext?.findRenderObject() as RenderBox?;
           if (box != null && box.hasSize && !(box.localToGlobal(Offset.zero) & box.size).contains(e.position)) _closeBrowser();
         } // distance + direction only: slow test rigs and slow swipes both count
       },
-      child: CShell(bottomReserve: _paneReserve, child: Stack(
+      child: Stack(
         fit: StackFit.expand,
         children: [
           // ================= PLANE 0: BACKGROUND WALLPAPER =================
@@ -2047,70 +2355,46 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // opaque #000 -> #111 root and its own ambient loop over the whole
           // viewport, so Plane 0 was invisible there while still decoding a
           // full-bleed still on every swipe during idle playback.
-          // v9.1.7 (#36): the wallpaper stays until Premium has fully
-          // materialized over it; dropping it the moment Premium opened was a
-          // hard cut to black before the market faded in.
-          if (!(_activeDrawer == 'premium' && _premiumCovers())) ...[
+          // Smart Gen embeds its own Flutter MaterialApp/CanvasKit surface. Keeping
+          // ThemeLivingBackdrop's video/WebGL layer underneath exhausts SwiftShader and
+          // paints the whole host #C0C0C0 (standalone planka web paints fine without it).
+          // Smart Gen sits in the centred glass pane over the wallpaper (same as Settings),
+          // so keep ThemeLivingBackdrop while smartgen is open — never a full-screen blue fill.
+          if (_activeDrawer != 'premium') ...[
           Positioned.fill(
             child: ThemeLivingBackdrop(
-              key: ValueKey('live-${_plane0Theme.id}-${_plane0Theme.videoPath ?? _plane0Theme.assetPath}-live'),
-              theme: _plane0Theme,
+              key: ValueKey('live-${_currentTheme.id}-${_currentTheme.videoPath ?? _currentTheme.assetPath}'),
+              theme: _currentTheme,
               // Asset-swap: live loop + Builder BackgroundVideo filter when Premium Market
               // (supersedes prior H6 sharp-tint / preferVideo:false)
               // The premium market renders its own ambient loop of the focused theme;
               // Plane 0 stays on the poster there so only one stream is open.
               // The Theme Gallery paints its own room and preview (row 6).
-              preferVideo: _activeDrawer != 'premium' && _activeDrawer != 'themes',
-              builderAmbient: false, // never built under a settled Premium
+              preferVideo: _activeDrawer != 'premium' && _activeDrawer != 'themes' && _activeDrawer != 'smartgen',
+              builderAmbient: _activeDrawer == 'premium',
             ),
           ),
           ],
-          // v9.1.7 (#18): Discover is black edge to edge, the dock band included;
-          // the docked ticker reads over black like it does under Premium.
-          // v9.1.7 (#126): no full-screen black behind Discover any more; the
-          // black is the centred pane itself.
 
           // Base ambient dim. Overlays and work surfaces bring their own VScrim
           // (kit overlay 0.35 + medium blur) so the wallpaper stays visible;
           // the theme gallery keeps a light tint.
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
-            Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'themes', builder: (_) => GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(_closeAllPanes), child: const SizedBox.expand()))), // David: Gallery never dims or blurs the wallpaper
+            // Theme Gallery: no tap-outside dismiss (t465u). Close only via Back / Set.
+            // David: Gallery never dims or blurs the wallpaper.
           // v9.1.3 depth rule: a work surface over the main view blurs (takes
           // away the background's capability) and dims (cinematic focus) what
           // is behind it. Nothing sits flat over the main view.
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
-            // A Materialize Opacity here is invisible, but on web it is the layer
-            // the pane's backdrop filter samples, so the glass paints as a flat
-            // black slab instead of the wallpaper. The catch is a bare target.
-            if (_browserOpen || const {'files', 'smartgen', 'history', 'music', 'apps', 'consensus', 'market'}.contains(_activeDrawer))
-              Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() { _browserOpen = false; _closeAllPanes(); }), child: const SizedBox.expand())),
+            Positioned.fill(child: MaterializeSwitch(show: _browserOpen || const {'files', 'smartgen', 'history', 'music', 'apps', 'consensus', 'market', 'docs', 'gallery'}.contains(_activeDrawer), builder: (_) => GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() { _browserOpen = false; _closeAllPanes(); }), child: const SizedBox.expand()))),
 
           // Depth of field for the summoned composer: the world falls out of
-          // focus behind the writing surface. The filter is not mounted while
-          // the composer is at rest. A backdrop filter inside a transparent
-          // opacity still paints on web, and every pane above it then samples
-          // that empty layer instead of the wallpaper.
-          if (_isComposerSummoned)
-            Positioned.fill(
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.22),
-                        Colors.black.withValues(alpha: 0.34),
-                        Colors.black.withValues(alpha: 0.58),
-                      ],
-                      stops: const [0.0, 0.55, 1.0],
-                    ),
-                  ),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
+          // focus behind the writing surface. Previously summoning only
+          // reflowed the layout, so the composer read as a flat overlay stuck
+          // on top of the room rather than a nearer plane in it.
+          // Black mist removed (v920l): agent-added LinearGradient bottom fade
+          // (commit a9b13a2) was not from David / PRD. KeyboardDof covers typing blur.
+
           // v8.7: depth of field while typing: the room behind goes soft.
           Positioned.fill(
             child: IgnorePointer(
@@ -2138,28 +2422,18 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // any more, so navigating cannot snap the layout into a different
           // full-width arrangement. Nothing touches an edge.
           // v9.1.4 (playtest #6): a tap outside the opened answer closes it.
-          // v9.1.7 (#16): a tap on the wallpaper also tucks a summoned composer,
-          // so after sending, the rows (quiet while writing) can be opened.
-          if ((_expandedModelIds.isNotEmpty || _isComposerSummoned) && _activeDrawer == null && !_settingsOpen && !_browserOpen)
+          if (_expandedModelIds.isNotEmpty && _activeDrawer == null && !_settingsOpen && !_browserOpen)
             // v9.1.6c ROOT CAUSE of the grey slab: a blurring scrim painted beneath
             // the ticker turns the rows into a flat grey block on web (bisected
             // with ?dbg: removing only this scrim cleared it). Tap-outside layers
             // under the ticker only catch taps and dim; they never blur.
-            Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() { _expandedModelIds.clear(); _isComposerSummoned = false; FocusManager.instance.primaryFocus?.unfocus(); }), child: const SizedBox.expand())),
+            Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(_expandedModelIds.clear), child: const SizedBox.expand())),
           // The ticker is the core experience: ALWAYS present. When another
           // surface has focus it stays, blurred and non-interactive.
-          // v9.1.6g REAL root cause of the grey slab (reproduced every time
-          // with ?restore=0&noguard=1, traced with element ancestor chains):
-          // the conditional tap-outside Positioned just above is inserted or
-          // removed when a session opens or closes. This Stack is unkeyed, so
-          // Flutter matched that new Positioned to the ticker's old element and
-          // rebuilt the whole ticker as a fresh element below it. The new
-          // ListView/PageView attached to the shared ScrollControllers before
-          // the old (deactivated) ones detached: two positions, List.single
-          // threw in build, release painted the grey ErrorWidget. The key
-          // keeps the ticker's element, so it is never rebuilt or duplicated.
+          // Smart Gen is the exception: its centred board sits on the wallpaper,
+          // and the home composer is not part of that surface.
+          if (_activeDrawer != 'smartgen')
           Positioned.fill(
-            key: const ValueKey('ticker-layer'),
             bottom: 12 + 56 + 4, // docked on the bottom bar: one layer
             child: _tickerGate(SafeArea(
               bottom: false,
@@ -2175,9 +2449,9 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                     // Map row 13: a generation gets the room to show its media
                     // and its panel, so the media board keeps this plane to
                     // itself and only the composer floats in the floatable width.
-                    if (_mediaShowing && _composerVisible)
+                    if (_mediaShowing && _activeDrawer != 'smartgen')
                       _buildComposer()
-                    else if (!_mediaShowing) ...[
+                    else ...[
                       // Bug 5: the opened answer is a tray anchored over the
                       // ticker, not a permanent block in the middle of it.
                       // v9.1.6: the approved layout (app-11): the rail sits
@@ -2185,34 +2459,24 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                       // with open wallpaper above it.
                       const Spacer(),
                       if (_buildTray() case final tray?) ...[
-                        Flexible(flex: 40, child: tray),
+                        tray,
                         const SizedBox(height: _windowGap),
                       ],
                       // Bug 10: this one dims when the composer is summoned.
                       ValueListenableBuilder<bool>(
-                        key: const ValueKey('ticker-window'),
                         valueListenable: KeyboardDof.active,
                         // v9.1.6 (root cause of the grey slab): an ImageFiltered over rows that
                         // carry their own BackdropFilter renders as a flat grey block on web,
                         // and the field-focus signal can stay on after History's search
                         // closes. The wallpaper DOF plane already blurs; the rail just quiets.
-                        // v9.1.7: the same blur the ticker gets under every pane (_tickerGate,
-                        // sigma 3), so typing and panes push the rail back the same way.
-                        builder: (_, on, child) {
-                          final focused = _otherSurfaceFocused;
-                          final sigma = focused ? _tickerBlur : 3.0;
-                          return ImageFiltered(
-                            enabled: focused || (on && _isComposerSummoned),
-                            imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                            child: AnimatedOpacity(duration: VMotion.base, opacity: on && _isComposerSummoned && !focused ? 0.6 : 1, child: child!),
-                          );
-                        },
+                        builder: (_, on, child) => AnimatedOpacity(duration: VMotion.base, opacity: on && _isComposerSummoned ? 0.6 : 1, child: child!),
                         child: _buildTickerWindow(),
                       ),
                       const SizedBox(height: _windowGap),
                       // Bug 7: the composer has its own slot now, so it cannot
-                      // land on the category chips.
-                      if (_composerVisible) _buildComposer(),
+                      // land on the category chips. Smart Gen is a board, not a
+                      // prompt, so the home composer stays off that one surface.
+                      if (_activeDrawer != 'smartgen') _buildComposer(),
                     ],
                     const SizedBox(height: _windowGap),
                   ],
@@ -2228,17 +2492,14 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           if (!_browserOpen && !(isMobile && _isMobileSideNavOpen) && !const {'premium', 'themes', 'apps', 'smartgen', 'market', 'files', 'consensus', 'music'}.contains(_activeDrawer) && _mediaStageOn)
             Positioned.fill(bottom: 210, child: _buildMediaStage()),
 
-          // Cinema dim behind a modal (black ~38%). The gallery is excluded so
-          // its wallpaper stays sharp. Home text is blurred separately.
-          if (_cinemaDim)
-            Positioned.fill(child: const IgnorePointer(child: ColoredBox(color: Color(0x61000000)))),
-
           // ================= PLANE 2: APPS POPUP PANE =================
           // Middle neutral area, no visible canvas, blurred background, clickaway + close icon
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
             Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'apps', builder: (_) => AppsPopupPane(
                 onClose: () => setState(() => _activeDrawer = null),
-                onOpenSmartGen: () => _requestSwitchSurface('smartgen'),
+                onOpenSmartGen: () => setState(() { _smartGenView = 'hub'; _requestSwitchSurface('smartgen'); }),
+                onOpenDocs: () => _requestSwitchSurface('docs'),
+                onOpenGallery: () => _requestSwitchSurface('gallery'),
                 onOpenDiscoverMarket: () => _requestSwitchSurface('market'),
                 onOpenThemeGallery: () => _requestSwitchSurface('themes'),
                 onOpenPremiumMarketplace: () => _requestSwitchSurface('premium'),
@@ -2247,6 +2508,30 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 onOpenBrowser: () => _openBrowserForTab('user_default'),
                 onOpenSettings: () => setState(() { _activeDrawer = null; _settingsOpen = true; }),
               ))),
+
+          // ================= WINDOWED APPS =================
+          // Docs and the Gallery are windows over the wallpaper, like every
+          // other app here. Nothing is full screen.
+          Positioned.fill(
+            child: MaterializeSwitch(
+              show: _activeDrawer == 'docs',
+              builder: (_) => DocsAppWindow(
+                onClose: () => _requestSwitchSurface(null),
+                onSendToHub: (text) {
+                  if (text.isEmpty) return;
+                  MemexStore.instance.add(text, source: 'docs');
+                  _notice('Kept in the hub');
+                },
+              ),
+            ),
+          ),
+
+          Positioned.fill(
+            child: MaterializeSwitch(
+              show: _activeDrawer == 'gallery',
+              builder: (_) => GalleryWindow(onClose: () => _requestSwitchSurface(null)),
+            ),
+          ),
 
           // ================= PLANE 3: LOCAL MODEL HISTORY PANE =================
           // Centered popup pane, searches body & title, relative timestamps
@@ -2310,11 +2595,14 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 currentTheme: _currentTheme,
                 // v8.3.1: browsing never changes the app background (only Set does).
                 onLivePreview: (_) {},
-                onConfirmTheme: (theme) => setState(() {
-                  _currentTheme = theme;
-                  _savedThemeBeforePreview = theme;
-                  _activeDrawer = null;
-                }),
+                onConfirmTheme: (theme) {
+                  setState(() {
+                    _currentTheme = theme;
+                    _savedThemeBeforePreview = theme;
+                    _activeDrawer = null;
+                  });
+                  unawaited(_persistWallpaper(theme));
+                },
                 onCancel: () => setState(() {
                   _currentTheme = _savedThemeBeforePreview;
                   _activeDrawer = null;
@@ -2325,16 +2613,20 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
             Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'premium', builder: (_) => GestureDetector(
                 behavior: HitTestBehavior.translucent,
-                child: PremiumThemeMarketView(
+                // David (Nov 7): centred at the Settings pane's width.
+                child: VPaneFrame(child: ClipRRect(borderRadius: BorderRadius.circular(VRadius.xl), child: PremiumThemeMarketView(
                 // v9.1.4 (playtest #2): rebuild once the catalog arrives, so a
                 // direct link shows real covers.
                 key: ValueKey('market-${WallpaperCatalog.premiumThemes.length}'),
                 currentTheme: _currentTheme,
-                onApplyTheme: (theme) => setState(() {
-                  _currentTheme = theme;
-                  _savedThemeBeforePreview = theme;
-                  _activeDrawer = null;
-                }),
+                onApplyTheme: (theme) {
+                  setState(() {
+                    _currentTheme = theme;
+                    _savedThemeBeforePreview = theme;
+                    _activeDrawer = null;
+                  });
+                  unawaited(_persistWallpaper(theme));
+                },
                 onPreviewTheme: (theme) {
                   // Only the focused theme streams video; warm neighbour posters.
                   ThemeMediaPrefetch.precacheNeighbors(context, WallpaperCatalog.premiumThemes, theme);
@@ -2347,13 +2639,12 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 },
                 onClose: () => setState(() => _activeDrawer = null),
                 onFree: () => setState(() => _activeDrawer = 'themes'),
-              ),
+              ))),
               ))),
 
           // No songs in the catalog: no Music drawer (v8.3, D46).
           // v9.1.4 (playtest #14): dissolves out instead of a hard cut.
             Positioned.fill(child: MaterializeSwitch(show: _activeDrawer == 'music' && MusicPlayer.library.isNotEmpty, builder: (_) => MusicCollectionDrawer(
-                collection: _musicCollection,
                 onClose: () => setState(() => _activeDrawer = null),
               ))),
 
@@ -2365,19 +2656,78 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // v9.1.6: no second scrim here: the shared depth scrim above already
           // blurs and dims; a second pass blurred the ticker out of sight.
 
-          if (_activeDrawer == 'smartgen')
+          // Smart Gen — ONE shared Settings-sized glass pane for every Smart Gen
+          // route (projects / boards / board / card / Board menu). Width matches
+          // SettingsDrawer exactly; MediaQuery is overridden inside the pane so
+          // list/column widths cannot spill to host size.
+          // Smart Gen hub: a window in the room, wider than the Settings pane
+          // because it is a work surface, never full screen.
+          if (_activeDrawer == 'smartgen' && _smartGenView == 'hub')
             Positioned.fill(
-              child: SmartGenScreen(
-                section: _smartGenView,
-                onClose: () => _requestSwitchSurface(null),
+              child: MaterializeSwitch(
+                show: true,
+                builder: (_) => MemexHubWindow(
+                  onClose: () => _requestSwitchSurface(null),
+                  onOpenBoards: () => setState(() => _smartGenView = 'planka'),
+                  onOpenDocs: () => _requestSwitchSurface('docs'),
+                  onOpenGallery: () => _requestSwitchSurface('gallery'),
+                ),
+              ),
+            ),
+
+          if (_activeDrawer == 'smartgen' && _smartGenView != 'hub')
+            Positioned.fill(
+              child: Builder(
+                builder: (context) {
+                  final size = MediaQuery.sizeOf(context);
+                  final phone = size.width < 700;
+                  // Same width formula as SettingsDrawer (phone 0.82 / desktop panel).
+                  // Single SettingsGlassPane host — SgPane fills it without a nested
+                  // CPane phoneBoard (that double wrapper left a frost band under the canvas).
+                  final paneW = VPane.width(context);
+                  final paneH = phone
+                      ? (size.height * 0.78).clamp(480.0, 740.0)
+                      : (size.height * 0.78).clamp(SettingsDrawer.panel.height, 740.0);
+                  return Center(
+                    child: SizedBox(
+                      width: paneW,
+                      height: paneH,
+                      // Absorb taps on the pane's own glass. A control that
+                      // removes itself mid-gesture must not fall through to the
+                      // full-screen scrim and dismiss Smart Gen.
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {},
+                        child: SettingsGlassPane(
+                        padding: EdgeInsets.zero,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(28),
+                          child: SmartGenScreen(
+                            onClose: () => _requestSwitchSurface(null),
+                            // Prefer stock planka for Cards/Boards (account-sync).
+                            // Canvas/Genie stay on live SgPane (canvas-gaps).
+                            section: switch (_smartGenView) {
+                              'canvas' => 'canvas',
+                              'genie' => 'genie',
+                              _ => 'planka',
+                            },
+                          ),
+                        ),
+                      ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
 
           if (_activeDrawer == 'market')
-            Positioned.fill(
-              // CPane: centred, reserves the docked ticker and composer itself.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 78,
               child: MarketScreen(
-                feed: _marketCategory,
                 onClose: () => _requestSwitchSurface(null),
                 onUsePrompt: (p) => _onSendPrompt(p),
                 onNotice: _notice,
@@ -2389,15 +2739,25 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // were reachable only by deep link; both are deleted.
 
           if (_activeDrawer == 'files')
-            Positioned.fill(
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 78,
               child: FilesScreen(
-                type: _filesCategory,
                 onClose: () => _requestSwitchSurface(null),
+                onAttachToPrompt: (f) {
+                  _attachFile.value = f.name;
+                  _requestSwitchSurface(null);
+                  setState(() => _isComposerSummoned = true);
+                },
               ),
             ),
 
           if (_activeDrawer == 'consensus')
             Positioned.fill(
+              // The app shell bar stays on every screen (requirement 7).
+              bottom: isMobile ? 78 : 0,
               child: ConsensusWebView(
                 job: _currentJobId == null ? null : _jobsById[_currentJobId],
                 onClose: () => setState(() => _activeDrawer = null),
@@ -2437,9 +2797,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
             if (_railVisible)
               Positioned(
                 left: 10,
-                // Gallery: sit the rail on the wallpaper under the window, so
-                // the labels clear the strip and the Free / Premium pill.
-                bottom: _activeDrawer == 'themes' ? 86 : 230,
+                bottom: 230, // v9.1.3: above the nav column
                 child: _buildSideNav(isMobile: true),
               ),
           ] else ...[
@@ -2507,20 +2865,23 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // Hidden on phone widths while consensus is open: the scene has its own back control.
           // v8.3.1: Settings opens over the current screen (no reset), blurred behind.
           // v9.1: Settings materializes in and dissolves out (spring).
+          // Account is a drill-down inside Settings (same pane). No second overlay.
           Positioned.fill(
             child: MaterializeSwitch(
               show: _settingsOpen,
               builder: (_) => SettingsDrawer(
-                onClose: () => setState(() => _settingsOpen = false),
+                onClose: () => setState(() {
+                  _settingsOpen = false;
+                  if (_activeDrawer == 'account') _activeDrawer = null;
+                }),
                 incognito: _incognito,
                 autosave: _autosave,
                 onIncognito: (v) => setState(() => _incognito = v),
                 onAutosave: (v) => setState(() => _autosave = v),
-                onAccount: () => setState(() => _activeDrawer = 'account'),
+                tier: ModelTier.free,
               ),
             ),
           ),
-          Positioned.fill(child: MaterializeSwitch(show: _settingsOpen && _activeDrawer == 'account', builder: (_) => AccountSheet(tier: ModelTier.free, onClose: () => setState(() => _activeDrawer = null)))),
 
           // Home bottom bar restored (Settings / Apps); only the redundant
           // chat button was removed. The composer docks directly above it.
@@ -2540,7 +2901,6 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                   },
                   onHome: () {
                     _closeBrowser();
-                    if (_settingsOpen) setState(() => _settingsOpen = false);
                     if (_activeDrawer != null) {
                       _requestSwitchSurface(null);
                     } else {
@@ -2564,7 +2924,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // it swallowed every tap meant for the pane under it. Removed; the
           // root Listener handles swipe-down and edge-swipe back.
         ],
-      )),
+      ),
       ),
     )));
   }

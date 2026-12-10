@@ -24,13 +24,16 @@ extension CLayerX on CLayer {
 /// hug: as tall as its content, up to that height (menus, Account).
 enum CPaneFit { fill, hug }
 
+/// [regular] is the shared narrow window. [phoneBoard] is the phone work
+/// surface: full width after the side rail, full height from the safe area
+/// to just above the dock. Only Smart Gen asks for it, so other screens keep
+/// the regular pane.
+enum CPaneSpan { regular, phoneBoard }
+
 class CPaneTokens {
   CPaneTokens._();
   static bool phone(BuildContext c) => MediaQuery.sizeOf(c).width < 768;
-  static double width(BuildContext c) {
-    final w = MediaQuery.sizeOf(c).width;
-    return phone(c) ? (w - 104).clamp(260.0, 300.0) : (w * 0.46).clamp(480.0, 640.0);
-  }
+  static double width(BuildContext c) => VPane.width(c);
   static const double topGap = 40;
   static const double radius = VRadius.xl;
 }
@@ -49,9 +52,10 @@ class CPane extends StatelessWidget {
   final Widget child;
   final CLayer layer;
   final CPaneFit fit;
+  final CPaneSpan span;
   /// The glass body, not the top gap. Layout tests use this rect.
   static const Key bodyKey = ValueKey<String>('cpane-body');
-  const CPane({super.key, required this.child, this.layer = CLayer.floating, this.fit = CPaneFit.fill});
+  const CPane({super.key, required this.child, this.layer = CLayer.floating, this.fit = CPaneFit.fill, this.span = CPaneSpan.regular});
 
   /// The rectangle a pane occupies, for screens that must lay out inside it.
   static double maxHeight(BuildContext c) {
@@ -62,7 +66,11 @@ class CPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(CPaneTokens.radius);
-    final w = CPaneTokens.width(context);
+    final phoneWork = span == CPaneSpan.phoneBoard && CPaneTokens.phone(context);
+    // Phone board: nearly full phone width, centred. Side rail floats OVER the
+    // pane and never offsets it (David: main.dart ticker comment; v9.2.0 Genie
+    // layout FAIL — LTRB(80,,12,) shifted the pane right and bled the right edge).
+    final w = CPaneTokens.width(context); // one width for every pane (Settings width)
     final maxH = maxHeight(context);
     // Fill panes are the work surfaces (Smart Gen, Files, Market). They use
     // the clearer work frost so the wallpaper stays readable through the
@@ -80,10 +88,31 @@ class CPane extends StatelessWidget {
       decoration: BoxDecoration(color: fill, borderRadius: r),
       child: ClipRRect(borderRadius: r, child: child),
     );
+    // Hug panes sit in the vertical centre of the band above the dock.
+    // Fill panes use that whole band. Phone board is centred like every other
+    // CPane — equal side margins, rail floats over.
+    final topInset = MediaQuery.paddingOf(context).top + (phoneWork ? 8 : CPaneTokens.topGap);
+    final bottomInset = phoneWork ? 78.0 : CShell.reserveOf(context);
+    if (phoneWork) {
+      // Finite height. `height: infinity` under Align left the glass without a
+      // tight max on web (Column+Expanded hugged). Prefer the Padding's max
+      // height so a bounded host cannot be overflowed; fall back to screen.
+      return Padding(
+        padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
+        child: LayoutBuilder(builder: (context, box) {
+          final fallback = (MediaQuery.sizeOf(context).height - topInset - bottomInset).clamp(160.0, 2000.0);
+          final phoneH = box.maxHeight.isFinite ? box.maxHeight.clamp(160.0, 2000.0) : fallback;
+          return Align(
+            alignment: Alignment.center,
+            child: SizedBox(key: bodyKey, width: w, height: phoneH, child: glass),
+          );
+        }),
+      );
+    }
     return Padding(
-      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + CPaneTokens.topGap),
+      padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
       child: Align(
-        alignment: Alignment.topCenter,
+        alignment: Alignment.center,
         child: SizedBox(
           key: bodyKey,
           width: w,

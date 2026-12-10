@@ -8,7 +8,6 @@ import 'consensus_scene_frame.dart';
 import 'consensus_view.dart';
 import '../../core/api/collider_api.dart' as api;
 import '../../models/model_def.dart';
-import '../../core/vision/cpane.dart';
 
 /// Consensus Topology screen.
 ///
@@ -274,22 +273,8 @@ class _ConsensusWebViewState extends State<ConsensusWebView> {
   }
 
   // No real consensus job yet (or no model has answered): say so, with a way out.
-  // v9.1.7 (#123): an empty state, not a blank black screen.
   Widget _empty() => Stack(
         children: [
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: VSpace.xl),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.hub_outlined, size: 40, color: VColors.textSecondary),
-                const SizedBox(height: VSpace.sm),
-                Text('No roundup yet', style: VType.headline(), textAlign: TextAlign.center),
-                const SizedBox(height: VSpace.xs),
-                Text('Ask something with two or more models on. Where they agree shows up here.',
-                    style: VType.footnote(color: VColors.textSecondary), textAlign: TextAlign.center),
-              ]),
-            ),
-          ),
           if (MediaQuery.of(context).size.width < 768)
             Positioned(
               left: VSpace.sm,
@@ -305,12 +290,14 @@ class _ConsensusWebViewState extends State<ConsensusWebView> {
     if (isMobile) {
       // Source mobile layout: the scene IS the screen, edge to edge, on the
       // scene's own #07080b surface, with its own header and back control.
-      // v9.1.7: on CPane (centred, same width as every pane, one glass,
-      // shell reserve) instead of a full-screen black page.
-      return Stack(fit: StackFit.expand, children: [
-        GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.onClose),
-        CPane(child: LayoutBuilder(builder: (context, c) => _scene(c))),
-      ]);
+      // David (Nov 7): centred at the Settings pane's width like every pane.
+      return SafeArea(child: VPaneFrame(child: ClipRRect(
+        borderRadius: BorderRadius.circular(VRadius.xl),
+        child: ColoredBox(
+          color: const Color(0xFF07080B),
+          child: LayoutBuilder(builder: (context, c) => _scene(c)),
+        ),
+      )));
     }
     return Stack(
       fit: StackFit.expand,

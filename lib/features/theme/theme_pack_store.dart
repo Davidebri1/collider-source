@@ -1,5 +1,6 @@
+import '../../models/theme_def.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/account_sync/synced_prefs.dart';
 
 /// Market switches, all off (David put the 2026-09-29 asks on hold, v8.3).
 ///
@@ -23,7 +24,7 @@ const bool kSubscriptionGate = false;
 const bool kOwnedBrighterState = false;
 
 /// Theme pack IAP scaffold — productId per Designer premium slug.
-/// Web/sandbox: mock buy unlocks locally via SharedPreferences.
+/// Web/sandbox: mock buy unlocks via AccountSync.
 class ThemePackStore extends ChangeNotifier {
   ThemePackStore._();
   static final ThemePackStore instance = ThemePackStore._();
@@ -53,12 +54,6 @@ class ThemePackStore extends ChangeNotifier {
   bool get isReady => _ready;
 
   static const bool purchasesAvailable = bool.fromEnvironment('COLLIDER_STORE');
-
-  /// QA builds only (`--dart-define=COLLIDER_QA_UNLOCK=true`): the team owns
-  /// every theme, so each premium live wallpaper can be set on Home and
-  /// checked. A compile-time constant: the live build is compiled without it,
-  /// so no URL, storage value or user action can turn it on there.
-  static const bool qaUnlockAll = bool.fromEnvironment('COLLIDER_QA_UNLOCK');
 
   static const Map<String, String> productIds = {
     'obsidian-rain': 'collider.theme.obsidian-rain',
@@ -91,17 +86,16 @@ class ThemePackStore extends ChangeNotifier {
 
   Future<void> init() async {
     if (_ready) return;
-    final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_prefsKey) ?? const <String>[];
+    final list = await SyncedPrefs.getStringList(_prefsKey) ?? const <String>[];
     _unlocked
       ..clear()
       ..addAll(list);
-    _subscribed = prefs.getBool(_subKey) ?? false;
+    _subscribed = (await SyncedPrefs.getBool(_subKey)) ?? false;
     _ready = true;
     notifyListeners();
   }
 
-  bool isUnlocked(String slug) => qaUnlockAll || _unlocked.contains(slug);
+  bool isUnlocked(String slug) => _unlocked.contains(slug);
 
   /// Store product id: `collider.theme.<slug>`.
   String productIdFor(String slug) => 'collider.theme.$slug';
@@ -129,8 +123,7 @@ class ThemePackStore extends ChangeNotifier {
   Future<bool> subscribe() async {
     await init();
     _subscribed = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_subKey, true);
+    await SyncedPrefs.setBool(_subKey, true);
     notifyListeners();
     return true;
   }
@@ -140,25 +133,31 @@ class ThemePackStore extends ChangeNotifier {
     await init();
     _subscribed = false;
     _unlocked.clear();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_subKey);
-    await prefs.remove(_prefsKey);
+    await SyncedPrefs.remove(_subKey);
+    await SyncedPrefs.remove(_prefsKey);
     notifyListeners();
   }
 
   Future<void> restorePurchases() async {
     await init();
-    final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_prefsKey) ?? const <String>[];
+    final list = await SyncedPrefs.getStringList(_prefsKey) ?? const <String>[];
     _unlocked
       ..clear()
       ..addAll(list);
-    _subscribed = prefs.getBool(_subKey) ?? false;
+    _subscribed = (await SyncedPrefs.getBool(_subKey)) ?? false;
     notifyListeners();
   }
 
   Future<void> _persist() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey, _unlocked.toList()..sort());
+    await SyncedPrefs.setStringList(_prefsKey, _unlocked.toList()..sort());
   }
+}
+
+
+/// Whether the Premium Market shows Set-as-wallpaper for [t].
+/// On the web preview link ([purchasesAvailable] is false) Buy always fails,
+/// so every catalog theme must remain settable or live wallpapers cannot be applied.
+bool themeIsSettable(WallpaperTheme t, [ThemePackStore? store]) {
+  final s = store ?? ThemePackStore.instance;
+  return !t.isPremium || s.isUnlocked(t.id) || !ThemePackStore.purchasesAvailable;
 }
