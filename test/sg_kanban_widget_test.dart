@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:collider_flutter/features/smartgen/screens/smartgen_screen.dart';
+import 'package:collider_flutter/features/smartgen/memex_pane.dart';
 import 'package:collider_flutter/features/smartgen/state/smartgen_store.dart';
 import 'package:collider_flutter/features/smartgen/widgets/sg_kanban.dart';
 
@@ -44,13 +44,13 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('SmartGenScreen composes toolbar, rail, filter bar, board',
+  testWidgets('SmartGenMemexPane composes toolbar, rail, filter bar, board',
       (t) async {
     await t.pumpWidget(
         ChangeNotifierProvider.value(
             value: await _seededStore(),
             child: MaterialApp(
-                home: Scaffold(body: SmartGenScreen(onClose: () {})))));
+                home: Scaffold(body: SmartGenMemexPane(onClose: () {})))));
     await t.pumpAndSettle();
 
     expect(find.text('My Board'), findsOneWidget);

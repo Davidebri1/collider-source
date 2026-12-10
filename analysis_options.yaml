@@ -13,6 +13,7 @@ analyzer:
   errors:
     deprecated_member_use: ignore
   exclude:
+    - third_party/**
     - build/**
     - android/**
     - ios/**
