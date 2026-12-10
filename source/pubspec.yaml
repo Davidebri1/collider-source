@@ -4,11 +4,13 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
-  flutter: '>=3.19.0'
+  sdk: '>=3.12.0 <4.0.0'
+  flutter: '>=3.44.0'
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   flutter_riverpod: ^2.5.1
   flutter_animate: ^4.5.0
@@ -18,7 +20,10 @@ dependencies:
   dio: ^5.4.3+1
   supabase_flutter: ^2.5.6
   shared_preferences: ^2.2.3
-  intl: ^0.19.0
+  # Studio (Docs/PDF/Sheets). 0.20.x is required by flutter_localizations,
+  # which flutter_quill and pdfrx both need; the code only uses stable intl
+  # APIs (DateFormat / Intl / NumberFormat), all unchanged in 0.20.
+  intl: ^0.20.2
   uuid: ^4.4.0
   webview_flutter: ^4.7.0
   file_picker: ^10.3.0
@@ -31,10 +36,94 @@ dependencies:
   path_provider: ^2.1.6
   open_filex: ^4.7.0
 
+  # ---------- Studio: word processor ----------
+  # Quill is the de-facto Flutter rich-text baseline (BSD-3). It supplies the
+  # editing engine; spell check uses Flutter's own SpellCheckService.
+  flutter_quill: ^11.6.0
+  flutter_quill_extensions: ^11.0.0
+  # Interop so a .docx/.html/markdown file can come in and a shareable file go out.
+  flutter_quill_delta_from_html: ^1.5.3
+  vsc_quill_delta_to_html: ^1.0.5
+  markdown_quill: ^4.3.0
+  # Used directly by the Writer module: markdown_quill converts Markdown to a
+  # Delta, but its public API takes a package:markdown Document, so the parser
+  # has to be constructed by us rather than only through markdown_quill.
+  markdown: ^7.3.0
+  # Used by the Writer's export to put the OOXML the engine writes back into
+  # the order the schema requires (see docs/docx_schema_tidy.dart).
+  xml: ^6.6.1
+
+  # ---------- Studio: PDF ----------
+  # pdfrx is PDFium-backed: real page rasterisation, text layer, search, and
+  # native page manipulation (merge/split/rotate/import image).
+  pdfrx: ^2.4.5
+  # Used by the PDF module to stamp annotations back into the file and to
+  # export word-processor documents to PDF.
+  pdf: ^3.12.0
+  printing: ^5.14.3
+  # On-device OCR. Free, offline, no network, no API key.
+  google_mlkit_text_recognition: ^0.17.1
+  image_picker: ^1.2.4
+
+  # ---------- Studio: as-built Office engine ----------
+  # quds_office_engine is a complete Office/PDF engine in pure Dart (MIT):
+  # DOCX/XLSX/PPTX read AND write, an Excel formula engine with a dependency
+  # graph, a PDF reader with annotations and incremental save, a lossless PDF
+  # page toolbox (merge/split/rotate/reorder/stamp/crop), and Office -> PDF
+  # export. It pulls in exactly one dependency (crypto) and keeps dart:io out
+  # of its public path, so it adds nothing that can conflict with the rest of
+  # the tree and still runs on web.
+  #
+  # This replaced hand-written codecs. See lib/features/studio/README.md for
+  # the module-by-module mapping of what moved onto it and what did not.
+  quds_office_engine: ^1.4.0
+
+  # ---------- Studio: Sheets ----------
+  # The grid itself. PlutoGrid is MIT and maintained (1.08k likes, ~35k monthly
+  # downloads) and already does virtualisation, frozen rows/columns, column
+  # resize, keyboard navigation and typed cell editors. Those were hand-rolled
+  # first and that grid crashed on its first paint and overflowed its header
+  # strips, so it was replaced rather than kept and patched.
+  #
+  # PlutoGrid has no formula engine, which is why the engine does: the formulas
+  # are evaluated by quds_office_engine's dependency graph, and PlutoGrid
+  # renders the computed value this module produces.
+  pluto_grid: ^8.1.0
+
+  share_plus: ^12.0.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  # Only the fixture generator uses these, to write sample files with writers
+  # that are NOT the ones under test: a hand-built OOXML package for Word, and
+  # a third-party writer for Excel. A fixture written by the same code that
+  # reads it proves less than one written by something else.
+  archive: ^3.6.1
+  excel: ^4.0.6
+
+# pdfrx_engine 0.4.4 fails to COMPILE on Dart 3.13. In
+# lib/src/native/pdf_file_cache.dart it dereferences a nullable `PdfFileCache?`
+# parameter inside closures and a `catch` block, where Dart cannot promote a
+# nullable local — `cache.isCached(...)`, `cache.blockSize`, `cache.read(...)`,
+# `cache.deleteCacheFile()` and `cache.close()` are all compile errors under
+# sound null safety. The whole app fails to build.
+#
+# A newer engine would do, but pdfrx_engine 0.4.5+ pulls `image ^4.8`, which
+# requires `archive ^4`. The app's own code no longer needs `archive` at all —
+# the Office engine reads and writes OOXML by itself — but the fixture
+# generator still does, and it pins `archive ^3` for the whole resolution.
+# Moving that fixture onto `archive ^4` frees the tree and unblocks
+# pdfrx >=2.6.0 with engine >=0.6.0.
+#
+# third_party/pdfrx_engine is pub.dev's pdfrx_engine 0.4.4 with a four-site
+# null-safety patch in pdf_file_cache.dart, each marked "LOCAL PATCH". See
+# third_party/pdfrx_engine/PATCH.md. Drop this override when the pdfrx upgrade
+# has been made and the native plugin swap has been verified on device.
+dependency_overrides:
+  pdfrx_engine:
+    path: ./third_party/pdfrx_engine
 
 flutter:
   uses-material-design: true

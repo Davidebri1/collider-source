@@ -12,6 +12,7 @@ class AppsPopupPane extends StatelessWidget {
   final VoidCallback onOpenThemeGallery;
   final VoidCallback onOpenPremiumMarketplace;
   final VoidCallback onOpenFiles;
+  final VoidCallback onOpenStudio;
   final VoidCallback onOpenMusicPlayer;
   final VoidCallback onOpenBrowser;
   final VoidCallback onOpenSettings;
@@ -24,6 +25,7 @@ class AppsPopupPane extends StatelessWidget {
     required this.onOpenThemeGallery,
     required this.onOpenPremiumMarketplace,
     required this.onOpenFiles,
+    required this.onOpenStudio,
     required this.onOpenMusicPlayer,
     required this.onOpenBrowser,
     required this.onOpenSettings,
@@ -39,6 +41,8 @@ class AppsPopupPane extends StatelessWidget {
       _App('Themes', Icons.landscape_rounded, const [Color(0xFF6EE7B7), Color(0xFF059669)], onOpenThemeGallery),
       _App('Premium', Icons.diamond_rounded, const [Color(0xFFFDE68A), Color(0xFFD97706)], onOpenPremiumMarketplace),
       _App('Files', Icons.folder_rounded, const [Color(0xFF93C5FD), Color(0xFF2563EB)], onOpenFiles),
+      // Studio: Writer / PDF / Sheets in one container.
+      _App('Studio', Icons.auto_stories_rounded, const [Color(0xFFA5B4FC), Color(0xFF4F46E5)], onOpenStudio),
       // No songs in the catalog: no Music app (v8.3, D46).
       if (MusicPlayer.library.isNotEmpty) _App('Music', Icons.music_note_rounded, const [Color(0xFFFF7A90), Color(0xFFF2213B)], onOpenMusicPlayer),
       _App('Browser', Icons.explore_outlined, const [Color(0xFF7DD3FC), Color(0xFF0369A1)], onOpenBrowser),

@@ -85,16 +85,14 @@ class ConsensusRow extends StatelessWidget {
               // The spinner glyph in the row above already carries "working".
             ] else if (showLine) ...[
               const SizedBox(height: 4),
-// The whole summary, wrapped, newlines included. R16: the line is
-              // not cut off. `.split('\n').first` silently dropped everything
-              // after the first newline, and the recorder's SUMMARY field is
-              // free-form, so real text was disappearing here.
-              //
-              // v9: capped at four lines. Unbounded, a long consensus answer
-              // pushed everything below it off the phone.
+// A summary is one line. That is the whole contract of the field, so it is
+              // rendered as one line and clipped there. An earlier pass allowed
+              // four, on the theory that a long consensus answer could push the
+              // row — but a summary that runs to four lines is not a summary,
+              // and the field has no such case.
               Text(
                 summary.trim(),
-                maxLines: 4,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: VType.callout(color: Colors.white, weight: FontWeight.w500)
                     .copyWith(height: 1.32, letterSpacing: 0),

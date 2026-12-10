@@ -21,7 +21,9 @@ List<SideRailEntry> sideRailEntries(ActiveWorkSurface s) => switch (s) {
           SideRailEntry('new', Icons.add_rounded, 'New'),
           SideRailEntry('local', Icons.history_rounded, 'Local'),
           SideRailEntry('global', Icons.public_rounded, 'Global'),
-          SideRailEntry('consensus', Icons.balance_rounded, 'Roundup'),
+          // v9: a 'Roundup' / 'consensus' rail item lived here for a while. It
+          // was never in the PRD and was never asked for; the consensus summary
+          // already has a home of its own. Dropped.
         ],
       ActiveWorkSurface.smartgen => const [
           SideRailEntry('cards', Icons.style_rounded, 'Cards'),
@@ -58,6 +60,13 @@ List<SideRailEntry> sideRailEntries(ActiveWorkSurface s) => switch (s) {
           SideRailEntry('attachments', Icons.attach_file_rounded, 'Files'),
           SideRailEntry('outputs', Icons.output_rounded, 'Outputs'),
           SideRailEntry('system', Icons.settings_suggest_outlined, 'System'),
+        ],
+      // Studio's three products double as its rail: tapping one switches the
+      // open module directly, so the rail is not decorative here.
+      ActiveWorkSurface.studio => const [
+          SideRailEntry('docs', Icons.description_rounded, 'Writer'),
+          SideRailEntry('pdf', Icons.picture_as_pdf_rounded, 'PDF'),
+          SideRailEntry('sheets', Icons.grid_on_rounded, 'Sheets'),
         ],
     };
 

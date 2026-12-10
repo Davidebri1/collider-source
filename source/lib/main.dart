@@ -22,6 +22,8 @@ import 'features/nav/permanent_nav_bar.dart';
 import 'features/nav/side_nav_rail.dart';
 import 'features/nav/contextual_side_nav.dart';
 import 'features/apps/apps_popup_pane.dart';
+import 'features/studio/studio_screen.dart';
+import 'features/studio/studio_module.dart';
 import 'features/wallpaper/widgets/windowless_theme_scroller.dart';
 import 'features/drawers/history_drawer.dart';
 import 'features/drawers/music_collection_drawer.dart';
@@ -300,6 +302,10 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   String _filesCategory = 'all';
   String _chatSection = 'global';
 
+  /// Which Studio product is open. null = the module selector is showing.
+  /// Owned here so the app's side rail can switch products directly.
+  StudioModule? _studioModule;
+
   /// The rail ornament shows on the resting canvas and durable work surfaces only.
   bool get _railVisible {
     if (_localHistoryModel != null || _zoomedMessage != null || _browserOpen || _genOptionsOpen) return false;
@@ -319,6 +325,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
     if (_activeDrawer == 'market') return ActiveWorkSurface.market;
     if (_activeDrawer == 'themes' || _activeDrawer == 'premium' || _activeDrawer == 'music') return ActiveWorkSurface.themes;
     if (_activeDrawer == 'files') return ActiveWorkSurface.files;
+    if (_activeDrawer == 'studio') return ActiveWorkSurface.studio;
     return ActiveWorkSurface.chat;
   }
 
@@ -397,7 +404,69 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
   /// The server probe has answered (or failed): [ColliderApi.online] is known.
   bool _apiChecked = false;
 
+  /// Deep links are read once; re-running them on every build would reopen a
+  /// surface the user deliberately closed.
+  bool _deepLinksApplied = false;
+
+  /// Apply `?ask=`, `?mode=`, `?app=` and `?module=` deep links.
+  ///
+  /// Runs before the model roster loads and is independent of it, so a surface
+  /// still opens when the API is unreachable.
+  void _applyDeepLinks() {
+    if (_deepLinksApplied) return;
+    _deepLinksApplied = true;
+    if (!mounted) return;
+
+    // ?ask=...&mode=research — the launcher and the screenshot tour.
+    final qp = Uri.base.queryParameters;
+    if (qp['mode'] != null) {
+      _mode = AskMode.values
+          .firstWhere((m) => m.wire == qp['mode'], orElse: () => AskMode.chat);
+    }
+
+    // ?app=smartgen|market|themes|premium|music|files|consensus|apps|studio
+    const openable = {
+      'smartgen',
+      'market',
+      'themes',
+      'premium',
+      'music',
+      'files',
+      'consensus',
+      'apps',
+      'studio',
+    };
+    final app = qp['app'];
+    if (app != null && openable.contains(app)) {
+      setState(() => _activeDrawer = app);
+    }
+
+    // ?module=docs|pdf|sheets|canvas lands inside Studio on that product rather
+    // than on its selector.
+    final studioModule = qp['module'];
+    if (studioModule != null && _activeDrawer == 'studio') {
+      setState(() {
+        _studioModule = switch (studioModule) {
+          'pdf' => StudioModule.pdf,
+          'sheets' => StudioModule.sheets,
+          'docs' => StudioModule.docs,
+          'canvas' => StudioModule.canvas,
+          _ => null,
+        };
+      });
+    }
+
+    final ask = qp['ask'];
+    if (ask != null && ask.trim().isNotEmpty) _onSendPrompt(ask);
+  }
+
   Future<void> _boot() async {
+    // Deep links first. These used to sit after the roster load, behind its
+    // early return, so `?app=studio` (and every phone shortcut) did nothing
+    // whenever the API was unreachable. Opening a surface has no dependency on
+    // a model roster.
+    _applyDeepLinks();
+
     final ok = await ColliderApi.instance.loadRoster();
     if (!mounted) return;
     if (!ok) {
@@ -415,19 +484,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       _selByCat[ModelCategory.general] = live.take(6).toList();
     });
     await _reloadHistory(restoreLatest: true);
-    // Deep links used by the launcher and the screenshot tour: ?ask=...&mode=research
     final qp = Uri.base.queryParameters;
-    if (qp['mode'] != null) {
-      _mode = AskMode.values.firstWhere((m) => m.wire == qp['mode'], orElse: () => AskMode.chat);
-    }
-    if (qp['ask'] != null && qp['ask']!.trim().isNotEmpty) _onSendPrompt(qp['ask']!);
-    // ?app=smartgen|market|themes|premium|music|files|consensus — open a
-    // surface directly. Used by the screenshot pass and as phone shortcuts.
-    const openable = {'smartgen', 'market', 'themes', 'premium', 'music', 'files', 'consensus', 'apps'};
-    final app = qp['app'];
-    if (app != null && openable.contains(app)) {
-      setState(() => _activeDrawer = app);
-    }
     if (_tickerItems.isNotEmpty) {
       setState(() {
         if (qp['expand'] == '1') _expandedModelIds.add(_tickerItems.first.modelDef.id);
@@ -1502,6 +1559,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
       ActiveWorkSurface.themes => _activeDrawer == 'premium' ? 'premium' : (_activeDrawer == 'music' ? 'music' : 'gallery'),
       ActiveWorkSurface.browser => null,
       ActiveWorkSurface.files => _filesCategory,
+      ActiveWorkSurface.studio => _studioModule?.id,
     };
 
     void togglePanel(void Function() apply, bool same) {
@@ -1554,6 +1612,15 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 setState(() {
                   _isMobileSideNavOpen = false;
                   _filesCategory = key;
+                });
+              // The three Studio products: the rail switches module directly.
+              case ActiveWorkSurface.studio:
+                setState(() {
+                  _isMobileSideNavOpen = false;
+                  _studioModule = StudioModule.values.firstWhere(
+                    (m) => m.id == key,
+                    orElse: () => StudioModule.docs,
+                  );
                 });
             }
           },
@@ -1621,6 +1688,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           ActiveWorkSurface.themes => 'themes',
           ActiveWorkSurface.browser => null,
           ActiveWorkSurface.files => 'files',
+          ActiveWorkSurface.studio => 'studio',
         };
         _requestSwitchSurface(target);
       },
@@ -1723,7 +1791,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
           // Nothing here is measured from the rail, the composer or the open card
           // any more, so navigating cannot snap the layout into a different
           // full-width arrangement. Nothing touches an edge.
-          if (!_browserOpen && !(isMobile && _isMobileSideNavOpen) && !const {'premium', 'themes', 'apps', 'smartgen', 'market', 'files', 'consensus'}.contains(_activeDrawer))
+          if (!_browserOpen && !(isMobile && _isMobileSideNavOpen) && !const {'premium', 'themes', 'apps', 'smartgen', 'market', 'files', 'consensus', 'studio'}.contains(_activeDrawer))
           Positioned.fill(
             bottom: 74,
             child: SafeArea(
@@ -1764,7 +1832,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
 
 
           // v8.3.1: row 13 media gen window ported from v8.4 (Figma 2013:71).
-          if (!_browserOpen && !(isMobile && _isMobileSideNavOpen) && !const {'premium', 'themes', 'apps', 'smartgen', 'market', 'files', 'consensus', 'music'}.contains(_activeDrawer) && _mediaStageOn)
+          if (!_browserOpen && !(isMobile && _isMobileSideNavOpen) && !const {'premium', 'themes', 'apps', 'smartgen', 'market', 'files', 'consensus', 'music', 'studio'}.contains(_activeDrawer) && _mediaStageOn)
             Positioned.fill(bottom: 210, child: _buildMediaStage()),
 
           // ================= PLANE 2: APPS POPUP PANE =================
@@ -1778,6 +1846,7 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
                 onOpenThemeGallery: () => _requestSwitchSurface('themes'),
                 onOpenPremiumMarketplace: () => _requestSwitchSurface('premium'),
                 onOpenFiles: () => _requestSwitchSurface('files'),
+                onOpenStudio: () => _requestSwitchSurface('studio'),
                 onOpenMusicPlayer: () => _requestSwitchSurface('music'),
                 onOpenBrowser: () => _openBrowserForTab('user_default'),
                 onOpenSettings: () => setState(() { _activeDrawer = null; _settingsOpen = true; }),
@@ -1910,6 +1979,8 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
             ),
 
           // Durable work surfaces sit over one shared scrim (kit overlay + medium blur).
+          // Studio brings its own VScrim inside StudioScreen, so it is NOT in
+          // this list — the container paints its own dim.
           if (_activeDrawer == 'smartgen' || _activeDrawer == 'market' || _activeDrawer == 'files')
             const Positioned.fill(child: VScrim()),
 
@@ -1948,6 +2019,18 @@ class _ColliderHomeScreenState extends State<ColliderHomeScreen> {
               top: 0,
               bottom: 78,
               child: FilesScreen(
+                onClose: () => _requestSwitchSurface(null),
+              ),
+            ),
+
+          // Studio: the three-module document container (Writer / PDF / Sheets).
+          // Fills the frame and paints its own scrim + selector, so it sits
+          // outside the shared-scrim plane above.
+          if (_activeDrawer == 'studio')
+            Positioned.fill(
+              child: StudioScreen(
+                activeModule: _studioModule,
+                onModuleChanged: (m) => setState(() => _studioModule = m),
                 onClose: () => _requestSwitchSurface(null),
               ),
             ),

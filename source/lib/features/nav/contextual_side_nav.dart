@@ -13,6 +13,7 @@ enum ActiveWorkSurface {
   themes,
   browser,
   files,
+  studio,
 }
 
 enum SideNavTab { local, global, consensus }
@@ -159,6 +160,7 @@ class _ContextualSideNavState extends State<ContextualSideNav> {
       ActiveWorkSurface.themes => ('Themes', 0),
       ActiveWorkSurface.browser => ('Tabs', 0),
       ActiveWorkSurface.files => ('Files', 0),
+      ActiveWorkSurface.studio => ('Studio', 0),
     };
 
     return SizedBox(
@@ -201,7 +203,8 @@ class _ContextualSideNavState extends State<ContextualSideNav> {
         ActiveWorkSurface.browser => _browser(),
         // v8.2 fix pass (D31): the Smart Gen views / boards, Market categories
         // and Files categories selected nothing; those panels are deleted.
-        ActiveWorkSurface.smartgen || ActiveWorkSurface.market || ActiveWorkSurface.files => const SizedBox.shrink(),
+        // Studio owns its own in-surface menus, so its side panel is empty too.
+        ActiveWorkSurface.smartgen || ActiveWorkSurface.market || ActiveWorkSurface.files || ActiveWorkSurface.studio => const SizedBox.shrink(),
       };
 
   // ---------------- AI Chat ----------------

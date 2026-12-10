@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canvas harness</title>
+<style>
+  body { margin: 0; background: #14161a; font-family: "Segoe UI", Roboto, sans-serif; }
+  iframe { display: block; width: 800px; height: 560px; border: 0; margin: 16px; background: #eef0f4; }
+</style>
+</head>
+<body>
+<!--
+  Dev harness for the canvas page. It hosts assets/html/canvas.html in a
+  sandboxed iframe, exactly the way the Flutter web build hosts it, and
+  forwards calls in both directions over postMessage. Open it with a local
+  server (file:// blocks the fetch) and drive it from the browser console or
+  from a test script.
+
+  window.__msgs  every message the page sent to the host
+  window.call(fn, args)  call a function in the page
+-->
+<iframe id="f" sandbox="allow-scripts"></iframe>
+<script>
+  window.__msgs = [];
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (typeof d === 'string') {
+      try { d = JSON.parse(d); } catch (err) { return; }
+    }
+    if (d && d.channel === 'collider-canvas') window.__msgs.push(d);
+  });
+
+  var frame = document.getElementById('f');
+  fetch('/assets/html/canvas.html')
+    .then(function (r) { return r.text(); })
+    .then(function (t) { frame.srcdoc = t; });
+
+  window.call = function (fn, args) {
+    frame.contentWindow.postMessage(
+      JSON.stringify({ channel: 'collider-canvas', fn: fn, args: args || [] }), '*');
+  };
+</script>
+</body>
+</html>

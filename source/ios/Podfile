@@ -1,0 +1,50 @@
+# Collider — CocoaPods configuration.
+#
+# Studio additions that constrain this file:
+#   * google_mlkit_text_recognition requires iOS 15.5+ and 64-bit only.
+#     armv7 / i386 are excluded because ML Kit does not ship them; leaving
+#     them in the build fails at link time with an "no such module" style
+#     error deep inside the Pods project.
+#   * Every other pod inherits the same 15.5 floor so the Pods project stays
+#     internally consistent — a lower target on one pod triggers CocoaPods'
+#     "target has a higher deployment target" warnings and, under Xcode 16+,
+#     hard errors.
+
+platform :ios, '15.5'
+$iOSVersion = '15.5'
+
+# Flutter's own build phase wiring. Required — do not remove.
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.build_configurations.each do |config|
+    config.build_settings['EXCLUDED_ARCHS[sdk=*]'] = 'armv7 i386'
+    config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = $iOSVersion
+
+    # pod 'GoogleMLKit/TextRecognition', '~> 9.0.0' and its siblings refuse to
+    # resolve below this; keep the floor explicit rather than implicit.
+    config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
+
+    config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
+      '$(inherited)',
+      'PERMISSION_EVENTS=0',
+      'PERMISSION_REMINDERS=0',
+    ]
+
+    config.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) PERMISSION_EVENTS=0 PERMISSION_REMINDERS=0'
+  end
+
+  runner_ios_podfile_setup if respond_to?(:runner_ios_podfile_setup, true)
+end

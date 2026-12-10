@@ -26,6 +26,16 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Collider uses the camera to capture photos and document pages to place into your PDFs and documents.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Collider needs access to your photos so you can insert images into your documents, PDFs and spreadsheets.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Collider saves images and exported documents back to your photo library when you choose to export them.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Collider uses the microphone when you record narration to attach to a document.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Collider transcribes speech to text when you dictate into a document.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Collider Canvas</title>
+<style>
+  :root { color-scheme: light; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden;
+    background: #eef0f4; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  #wrap { position: absolute; inset: 0; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #boot {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #7b8494; font-size: 13px; letter-spacing: .01em;
+  }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="sheet"></canvas></div>
+<div id="boot">Loading canvas</div>
+<!--FABRIC-->
+<script>
+(function () {
+  'use strict';
+
+  var el = document.getElementById('sheet');
+  var boot = document.getElementById('boot');
+  var wrap = document.getElementById('wrap');
+
+  var INK = '#12151b';
+  var PAPER = '#f7f8fa';
+
+  var canvas = new fabric.Canvas(el, {
+    backgroundColor: PAPER,
+    preserveObjectStacking: true,
+    selection: true,
+    enableRetinaScaling: true,
+  });
+  fabric.Object.prototype.set({
+    borderColor: '#2f6bff',
+    cornerColor: '#ffffff',
+    cornerStrokeColor: '#2f6bff',
+    cornerSize: 10,
+    transparentCorners: false,
+    cornerStyle: 'circle',
+  });
+
+  // ---- state -------------------------------------------------------------
+  var state = {
+    tool: 'select',
+    color: INK,
+    width: 3,
+    zoom: 1,
+    undo: [],
+    redo: [],
+    suppress: false,   // true while we replay a snapshot
+  };
+
+  function snapshot() {
+    return JSON.stringify(canvas.toJSON(['id', 'type', 'name']));
+  }
+
+  function pushUndo() {
+    state.undo.push(snapshot());
+    if (state.undo.length > 60) state.undo.shift();
+    state.redo.length = 0;
+  }
+
+  var changedTimer = null;
+  function changed() {
+    if (state.suppress) return;
+    if (changedTimer) clearTimeout(changedTimer);
+    changedTimer = setTimeout(function () {
+      changedTimer = null;
+      post('changed', { objects: canvas.getObjects().length, doc: snapshot() });
+    }, 350);
+  }
+
+  // ---- host bridge -------------------------------------------------------
+  // Native host: FlutterBridge channel. Web host: window.parent postMessage.
+  // Every message carries the channel so the host can tell canvas traffic
+  // apart from anything else on the page.
+  function post(type, payload) {
+    var msg = JSON.stringify({ channel: 'collider-canvas', type: type, payload: payload || null });
+    try {
+      if (window.FlutterBridge && window.FlutterBridge.postMessage) {
+        window.FlutterBridge.postMessage(msg);
+        return;
+      }
+    } catch (e) { /* channel missing on web */ }
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(msg, '*');
+      }
+    } catch (e) { /* no parent frame */ }
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev && ev.data;
+    // The web host sends JSON text; a native host would send an object.
+    if (typeof d === 'string') {
+      try { d = JSON.parse(d); } catch (e) { return; }
+    }
+    if (!d || typeof d !== 'object') return;
+    if (d.channel !== 'collider-canvas') return;
+    call(d.fn, d.args || []);
+  });
+
+  // ---- tools -------------------------------------------------------------
+  function setTool(name) {
+    state.tool = name;
+    canvas.isDrawingMode = (name === 'pen');
+    canvas.selection = (name === 'select');
+    canvas.defaultCursor = (name === 'select') ? 'default' : 'crosshair';
+    canvas.forEachObject(function (o) {
+      o.selectable = (name === 'select');
+      o.evented = (name === 'select');
+    });
+    if (name === 'pen') {
+      if (!canvas.freeDrawingBrush) canvas.freeDrawingBrush = new fabric.PencilBrush(canvas);
+      canvas.freeDrawingBrush.color = state.color;
+      canvas.freeDrawingBrush.width = state.width;
+    }
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    post('tool', { tool: name });
+  }
+
+  function addShape(kind) {
+    var w = Math.min(220, canvas.getWidth() - 80);
+    var h = Math.min(150, canvas.getHeight() - 80);
+    var common = {
+      left: 40 + Math.random() * Math.max(20, canvas.getWidth() - w - 80),
+      top: 40 + Math.random() * Math.max(20, canvas.getHeight() - h - 80),
+      fill: 'transparent',
+      stroke: state.color,
+      strokeWidth: state.width,
+    };
+    var obj;
+    if (kind === 'rect') obj = new fabric.Rect(Object.assign({ width: w, height: h, rx: 6, ry: 6 }, common));
+    else if (kind === 'ellipse') obj = new fabric.Ellipse(Object.assign({ rx: w / 2, ry: h / 2 }, common));
+    else if (kind === 'line') obj = new fabric.Line([common.left, common.top, common.left + w, common.top + h], Object.assign({ stroke: state.color, strokeWidth: state.width }, {}));
+    else if (kind === 'text') {
+      obj = new fabric.IText('Text', Object.assign({
+        fontFamily: 'Instrument Sans, Segoe UI, Roboto, sans-serif',
+        fontSize: 26,
+        fill: state.color,
+        left: common.left,
+        top: common.top,
+      }, {}));
+    } else return;
+    pushUndo();
+    canvas.add(obj);
+    // The new shape is active, so it can be moved or resized straight away.
+    canvas.setActiveObject(obj);
+    canvas.requestRenderAll();
+    changed();
+  }
+
+  // ---- history -----------------------------------------------------------
+  function restore(json) {
+    state.suppress = true;
+    canvas.loadFromJSON(json, function () {
+      canvas.getObjects().forEach(function (o) {
+        o.selectable = (state.tool === 'select');
+        o.evented = (state.tool === 'select');
+      });
+      canvas.requestRenderAll();
+      state.suppress = false;
+      changed();
+    });
+  }
+
+  function undo() {
+    if (!state.undo.length) return;
+    state.redo.push(snapshot());
+    restore(state.undo.pop());
+  }
+
+  function redo() {
+    if (!state.redo.length) return;
+    state.undo.push(snapshot());
+    restore(state.redo.pop());
+  }
+
+  // ---- zoom --------------------------------------------------------------
+  function zoomTo(z, cx, cy) {
+    z = Math.max(0.4, Math.min(4, z));
+    var x = cx === undefined ? canvas.getWidth() / 2 : cx;
+    var y = cy === undefined ? canvas.getHeight() / 2 : cy;
+    canvas.zoomToPoint(new fabric.Point(x, y), z);
+    state.zoom = z;
+    post('zoom', { zoom: z });
+  }
+
+  // ---- sizing ------------------------------------------------------------
+  function fit() {
+    var r = wrap.getBoundingClientRect();
+    var w = Math.max(1, Math.floor(r.width));
+    var h = Math.max(1, Math.floor(r.height));
+    canvas.setDimensions({ width: w, height: h });
+    canvas.requestRenderAll();
+  }
+
+  var resizeTimer = null;
+  function scheduleFit() {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(fit, 60);
+  }
+  window.addEventListener('resize', scheduleFit);
+  window.addEventListener('orientationchange', scheduleFit);
+
+  // ---- host API ----------------------------------------------------------
+  function call(fn, args) {
+    switch (fn) {
+      case 'load': {
+        var json = args[0];
+        if (json) {
+          try { restore(typeof json === 'string' ? json : JSON.stringify(json)); } catch (e) { /* bad payload */ }
+        }
+        break;
+      }
+      case 'dump': return snapshot();
+      case 'exportPng':
+        // The render comes back as a message: the host cannot read a return
+        // value out of the web build's iframe bridge.
+        post('png', { data: canvas.toDataURL({ format: 'png', multiplier: args[0] || 2, quality: 1 }) });
+        break;
+      case 'exportSvg': return canvas.toSVG();
+      case 'addShape':
+        // A shape is a one-shot action, not a mode: leave whatever tool was
+        // active first, so a shape added while the pen was down does not leave
+        // the pen drawing behind it.
+        setTool('select');
+        addShape(args[0]);
+        break;
+      case 'loadSvg': {
+        fabric.loadSVGFromString(args[0]).then(function (objs) {
+          pushUndo();
+          objs.forEach(function (o) { canvas.add(o); });
+          canvas.requestRenderAll();
+          changed();
+        });
+        break;
+      }
+      case 'clear':
+        pushUndo();
+        canvas.clear();
+        canvas.backgroundColor = PAPER;
+        canvas.requestRenderAll();
+        changed();
+        break;
+      case 'undo': undo(); break;
+      case 'redo': redo(); break;
+      case 'tool': setTool(args[0]); break;
+      case 'color': state.color = args[0]; if (canvas.freeDrawingBrush) canvas.freeDrawingBrush.color = args[0]; break;
+      case 'width': state.width = args[0] || 3; if (canvas.freeDrawingBrush) canvas.freeDrawingBrush.width = state.width; break;
+      case 'zoom': zoomTo(args[0]); break;
+      case 'zoomBy': zoomTo(state.zoom * (args[0] || 1)); break;
+      case 'resetZoom': zoomTo(1); break;
+      case 'fit': fit(); break;
+      case 'background': canvas.backgroundColor = args[0] || PAPER; canvas.requestRenderAll(); break;
+      case 'addImage': {
+        fabric.Image.fromURL(args[0], function (img) {
+          pushUndo();
+          var maxW = canvas.getWidth() - 80, maxH = canvas.getHeight() - 80;
+          if (img.width > maxW || img.height > maxH) {
+            var k = Math.min(maxW / img.width, maxH / img.height);
+            img.scale(k);
+          }
+          img.set({ left: 40, top: 40 });
+          canvas.add(img);
+          canvas.requestRenderAll();
+          changed();
+        });
+        break;
+      }
+      default: return null;
+    }
+    return null;
+  }
+
+  window.ColliderCanvas = {
+    call: call,
+    load: function (j) { return call('load', [j]); },
+    dump: function () { return snapshot(); },
+    exportPng: function (m) { return call('exportPng', [m]); },
+    exportSvg: function () { return call('exportSvg', []); },
+    clear: function () { return call('clear', []); },
+    undo: function () { return call('undo', []); },
+    redo: function () { return call('redo', []); },
+    tool: function (t) { return call('tool', [t]); },
+    color: function (c) { return call('color', [c]); },
+    width: function (w) { return call('width', [w]); },
+    zoomBy: function (k) { return call('zoomBy', [k]); },
+    resetZoom: function () { return call('resetZoom', []); },
+    addImage: function (u) { return call('addImage', [u]); },
+  };
+
+  // ---- wiring ------------------------------------------------------------
+  canvas.on('object:added', changed);
+  canvas.on('object:modified', changed);
+  canvas.on('object:removed', changed);
+  canvas.on('path:created', function () { pushUndo(); changed(); });
+  canvas.on('text:changed', changed);
+
+  // Keep the undo stack honest: snapshot before a mutation, not after.
+  canvas.on('before:transform', function () { pushUndo(); });
+
+  fit();
+  setTool('select');
+  boot.style.display = 'none';
+  post('ready', { objects: canvas.getObjects().length });
+})();
+</script>
+</body>
+</html>
