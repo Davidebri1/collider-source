@@ -1,0 +1,71 @@
+{
+  "label": "after-desktop",
+  "width": 1280,
+  "height": 800,
+  "query": "?drawer=premium",
+  "probe": {
+    "viewport": {
+      "w": 1280,
+      "h": 800,
+      "dpr": 2
+    },
+    "platformViews": [
+      {
+        "tag": "FLT-PLATFORM-VIEW",
+        "x": 286,
+        "y": -400,
+        "w": 707,
+        "h": 1600
+      },
+      {
+        "tag": "FLT-PLATFORM-VIEW",
+        "x": 482,
+        "y": 191,
+        "w": 85,
+        "h": 247
+      },
+      {
+        "tag": "FLT-PLATFORM-VIEW",
+        "x": 713,
+        "y": 191,
+        "w": 85,
+        "h": 247
+      },
+      {
+        "tag": "FLT-PLATFORM-VIEW",
+        "x": 538,
+        "y": 131,
+        "w": 205,
+        "h": 367
+      }
+    ],
+    "video": {
+      "x": 286,
+      "y": -400,
+      "w": 707,
+      "h": 1600,
+      "readyState": 2,
+      "currentTime": 5.5,
+      "paused": false,
+      "src": ".ebridavid.workers.dev/tier-2/videos/drifting-through-the-pine-valley.mp4?cors=1"
+    },
+    "labels": [
+      {
+        "label": "03 / 14\nDrifting through the Pine Valley",
+        "x": 463,
+        "y": 0,
+        "w": 354,
+        "h": 800
+      },
+      {
+        "label": "Ask anything",
+        "x": 16,
+        "y": 420,
+        "w": 1254,
+        "h": 298
+      }
+    ]
+  },
+  "png": "C:\\Users\\D\\Documents\\collider-source-Mimo\\.worktrees\\premium-market-phone\\artifacts\\qa\\after-desktop.png",
+  "bytes": 847404
+}
