@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/theme/living_stardust_overlay.dart';
-import 'core/vision/vision_kit.dart';
+import 'core/vision/vision_kit.dart' hide GlobalCupertinoLocalizations;
 import 'core/api/collider_api.dart';
 import 'core/audio/music_player.dart';
 import 'features/music/floating_music.dart';
@@ -52,6 +52,8 @@ import 'core/figma/figma_stage.dart';
 import 'features/ticker/widgets/figma_ticker.dart';
 import 'features/mediagen/figma_media_stage.dart';
 import 'features/account/account_sheet.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:memex/l10n/app_localizations.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:memex/l10n/app_localizations.dart';
 
