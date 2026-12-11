@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../vision/vision_kit.dart';
 import 'mavis_theme.dart';
+import './app_blur.dart';
 
 /// Glass + Cupertino, meshed.
 ///
@@ -69,7 +70,7 @@ class MavisGlassPanel extends StatelessWidget {
           // whole panel, which paints a black band beside the glass.
           fit: StackFit.passthrough,
           children: [
-            BackdropFilter(filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma), child: body),
+            BackdropFilter(filter: AppBlur.filter(sigmaX: sigma, sigmaY: sigma), child: body),
             // Lit top edge: the specular line that makes glass read as glass.
             Positioned(
               left: r.topLeft.x,
