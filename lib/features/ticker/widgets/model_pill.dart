@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
@@ -7,6 +6,7 @@ import '../../../core/files/file_store.dart';
 import '../../../core/vision/vision_kit.dart';
 import '../../../core/media/theme_catalog.dart';
 import '../../theme/theme_living_media.dart';
+import '../../../core/theme/app_blur.dart';
 
 /// REQ-03 Multi-Model Response card (Vision OS Design System 417:6826 comment
 /// card; WeChat visionOS 0:639 elevation). Avatar → model mark, bold name →
@@ -148,7 +148,7 @@ class _ModelPillState extends State<ModelPill> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(VRadius.lg - 4),
       child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
+      filter: AppBlur.filter(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
       child: DecoratedBox(
       decoration: BoxDecoration(
         color: Color.alphaBlend(c.withValues(alpha: 0.06), VFrost.tint),
