@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import '../../../core/files/file_store.dart';
 import '../../../core/vision/vision_kit.dart';
 import 'video_source.dart';
+import '../../../core/theme/app_blur.dart';
 
 /// Video playback (map row 19, Figma YEuK4CL2uyECUhvGEcgCNS 417-8630): the
 /// video in a rounded window over the dimmed room; a back circle top left
@@ -100,7 +101,7 @@ class _VideoPlayerViewState extends State<VideoPlayerView> {
   Widget _capsule({required Widget child, EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 12)}) => ClipRRect(
         borderRadius: BorderRadius.circular(VRadius.full),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          filter: AppBlur.filter(sigmaX: 24, sigmaY: 24),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
