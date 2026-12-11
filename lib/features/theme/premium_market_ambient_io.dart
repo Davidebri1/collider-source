@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/theme_def.dart';
 import 'premium_market_ambient.dart' show AmbientGlass;
 import 'theme_living_media.dart';
+import '../../core/theme/app_blur.dart';
 
 /// Native: the live wallpaper renders to a texture, so Flutter filters apply.
 /// SimpleBackgroundVideo.tsx:70-71 blurs the ambient by 20px; the export's
@@ -38,7 +39,7 @@ class AmbientMedia extends StatelessWidget {
   Widget build(BuildContext context) {
     return ImageFiltered(
       imageFilter:
-          ImageFilter.blur(sigmaX: 20, sigmaY: 20, tileMode: TileMode.clamp),
+          AppBlur.filter(sigmaX: 20, sigmaY: 20, tileMode: TileMode.clamp),
       // The outgoing theme stays mounted and playing underneath the incoming
       // one for the whole fade. AnimatedSwitcher is what makes the change
       // read as a deliberate transition rather than a swap to a frozen poster.
