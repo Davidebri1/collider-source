@@ -544,7 +544,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0xFF000000), Color(0xFF111111)], // the export's app root: opaque
+                      colors: [Color(0x59000000), Color(0x59111111)], // ticker shows through, blurred
                     ),
                   ),
                 ),
@@ -841,15 +841,21 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
   }
 
   /// The identity block of the selected cover card: the counter
-  /// ("04 / 117"), the theme's name, its song and the price, anchored in the
-  /// card's own bottom left corner, over the live video.
+  /// ("04 / 117"), the theme's name and its song, anchored in the card's own
+  /// bottom left corner, over the live video.
   ///
   /// Every size is a fraction of the card's width, so the block scales with
-  /// the thumbnail it sits in instead of being pinned to the screen: it is
-  /// the same block on every screen, at the size the card can carry.
+  /// the thumbnail it sits in instead of being pinned to the screen.
+  ///
+  /// The type is compact: it is capped at 62% of the card's width and hugs
+  /// the left edge, so it never spans the card. The name is set in Fraunces
+  /// (COLLIDER_MASTER_SPEC 5.1 / 5.3: bottom-left theme titles in the bundled
+  /// `assets/fonts/Fraunces-Variable.ttf`); the counter and the song stay in
+  /// the market's sans.
   Widget _buildCardInfo(WallpaperTheme t, double cardWidth) {
     final u = cardWidth / _kCoverSizeMobile; // 1 unit = the reference card width
     final tracks = MusicPlayer.themeTracks(t.id);
+    final typeWidth = cardWidth * 0.62; // compact: never the card's width
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -874,66 +880,77 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 04 / 117
-                Text(
-                  '${(_currentIndex + 1).toString().padLeft(2, '0')} / ${_themes.length.toString().padLeft(2, '0')}',
-                  style: _inter(TextStyle(
-                    fontSize: 8 * u,
-                    height: 1.2,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 1.6 * u,
-                    color: const Color(0xCCFFFFFF),
-                    shadows: [_cssDropShadow(0, 2, 3, const Color(0x59000000))],
-                  )),
-                ),
-                SizedBox(height: 3 * u),
-                // The name is never truncated: it scales down instead.
-                SizedBox(
-                  height: 13 * u,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        _displayName(t),
-                        maxLines: 1,
-                        textAlign: TextAlign.left,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: typeWidth),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 04 / 117
+                      Text(
+                        '${(_currentIndex + 1).toString().padLeft(2, '0')} / ${_themes.length.toString().padLeft(2, '0')}',
                         style: _inter(TextStyle(
-                          fontSize: 11 * u,
-                          height: 13 / 11,
-                          fontWeight: FontWeight.w300,
-                          color: const Color(0xFFFFFFFF),
-                          shadows: [_cssDropShadow(0, 3, 4, const Color(0x73000000))],
+                          fontSize: 8 * u,
+                          height: 1.2,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 1.6 * u,
+                          color: const Color(0x99FFFFFF),
+                          shadows: [_cssDropShadow(0, 2, 3, const Color(0x59000000))],
                         )),
                       ),
-                    ),
-                  ),
-                ),
-                if (tracks.isNotEmpty) ...[
-                  SizedBox(height: 3 * u),
-                  SizedBox(
-                    height: 10 * u,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          tracks.first.title,
-                          maxLines: 1,
-                          style: _inter(TextStyle(
-                            fontSize: 8 * u,
-                            height: 10 / 8,
-                            fontWeight: FontWeight.w400,
-                            color: const Color(0xB3FFFFFF),
-                            shadows: [_cssDropShadow(0, 2, 3, const Color(0x59000000))],
-                          )),
+                      SizedBox(height: 3 * u),
+                      // The name is never truncated: it scales down instead.
+                      SizedBox(
+                        height: 14 * u,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _displayName(t),
+                              maxLines: 1,
+                              textAlign: TextAlign.left,
+                              style: TextStyle(
+                                fontFamily: 'Fraunces',
+                                fontSize: 12 * u,
+                                height: 1.14,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -0.3 * u,
+                                color: const Color(0xFFFFFFFF),
+                                shadows: [_cssDropShadow(0, 3, 4, const Color(0x73000000))],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      if (tracks.isNotEmpty) ...[
+                        SizedBox(height: 3 * u),
+                        SizedBox(
+                          height: 10 * u,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                tracks.first.title,
+                                maxLines: 1,
+                                style: _inter(TextStyle(
+                                  fontSize: 8 * u,
+                                  height: 10 / 8,
+                                  fontWeight: FontWeight.w400,
+                                  color: const Color(0xB3FFFFFF),
+                                  shadows: [_cssDropShadow(0, 2, 3, const Color(0x59000000))],
+                                )),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                ],
+                ),
                 SizedBox(height: 8 * u),
                 _buildAction(t, scale: u * 0.66),
               ],

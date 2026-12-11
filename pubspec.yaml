@@ -64,8 +64,13 @@ flutter:
     - assets/branding/
     - assets/smartgen/
 
-  # v9: the type family is bundled, not fetched (one family, on disk, always).
+  # v9: the type families are bundled, not fetched (on disk, always).
+  # Fraunces is the editorial serif for the bottom-left theme / wallpaper
+  # titles (COLLIDER_MASTER_SPEC 5.1, 5.2, 5.3).
   fonts:
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces-Variable.ttf
     - family: GoogleSansFlex
       fonts:
         - asset: assets/fonts/GoogleSansFlex-400.ttf

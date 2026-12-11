@@ -36,23 +36,15 @@ class AmbientGlass {
 ///                       transition: opacity 1s ease-in-out
 ///   overlay   (:93-103) background: rgba(0, 0, 0, 0.2)
 ///
-/// What the export does and what this port does now (David, Dec 10): the
-/// export dimmed the ambient twice - brightness(0.5) with opacity 0.7 on the
-/// media, then a 0.2 black overlay on top. Together they put the market's
-/// background at roughly a fifth of its own brightness, so the live video was
-/// playing behind the covers and nobody could see it: the background read as
-/// a dead black screen. The dim is gone. The ambient is the market's
-/// background and it is shown at full strength - the only treatments left are
-/// the export's 20px backdrop blur and the market's own 15% scrim, which is
-/// what the UI text sits on.
+/// Ownership (DEVIATIONS.md D5): the brightness(0.5) / opacity 0.7 dim is the
+/// "not owned" state; an owned theme's preview lifts to brightness 1 /
+/// opacity 1. The 0.2 black overlay stays on every preview (the universal
+/// cinematic tint).
 ///
-/// The optional WebGL / 2D path (COLLIDER_AMBIENT_BLUR=gl|2d) still draws the
-/// blurred loop at quarter resolution; the shipped build uses the CSS filter
-/// path (COLLIDER_AMBIENT_BLUR=css), which is full resolution.
-///
-/// Web hosts the ambient and the export's backdrop-blur elements in the same
-/// DOM container, so the whole ambient is a single platform view (see
-/// premium_market_ambient_web.dart).
+/// Web renders the blurred loop through one WebGL canvas at quarter
+/// resolution (same blur radius on screen) and hosts the export's
+/// backdrop-blur elements in the same DOM container, so the whole ambient is a
+/// single platform view (see premium_market_ambient_web.dart).
 class SimpleBackgroundVideoAmbient extends StatelessWidget {
   final WallpaperTheme theme;
   final bool owned;
@@ -65,10 +57,8 @@ class SimpleBackgroundVideoAmbient extends StatelessWidget {
     this.glass = const [],
   });
 
-  /// The export's :100 overlay rgba(0, 0, 0, 0.2). It is off: with the
-  /// brightness / opacity dim gone as well, it was a third darkening on top
-  /// of the same background.
-  static const Color overlay = Color(0x00000000);
+  /// :100 subtle overlay rgba(0, 0, 0, 0.2).
+  static const Color overlay = Color.fromRGBO(0, 0, 0, 0.2);
 
   @override
   Widget build(BuildContext context) {
@@ -98,7 +88,6 @@ class SimpleBackgroundVideoAmbient extends StatelessWidget {
                 glass: glass,
               ),
             ),
-            // The export's 0.2 black overlay: off (see above).
             const Positioned.fill(child: ColoredBox(color: overlay)),
           ],
         );

@@ -200,12 +200,13 @@ const String _kAmbientJs = r'''
   // is a real crossfade between two running loops, never a cut and never a
   // dim-then-restore.
   var FS2 = 'precision mediump float;varying vec2 uv;uniform sampler2D t;uniform sampler2D t2;uniform vec2 px;uniform float sg;uniform float br;uniform float op;uniform float mx;' +
-    'vec3 grade(vec4 s){vec3 c=s.a>0.0001?s.rgb/s.a:vec3(0.);return clamp(c,0.,1.);}' +
+    'vec3 grade(vec4 s){vec3 c=s.a>0.0001?s.rgb/s.a:vec3(0.);c=clamp(c*br,0.,1.);return clamp((c-.5)*1.2+.5,0.,1.);}' +
     'void main(){vec4 a=vec4(0.),b=vec4(0.);float ws=0.;' +
     'for(int i=-10;i<=10;i++){float y=float(i)*1.5;float w=exp(-y*y/(2.*sg*sg));' +
     'a+=texture2D(t,uv+vec2(0.,y*px.y))*w;b+=texture2D(t2,uv+vec2(0.,y*px.y))*w;ws+=w;}' +
     'a/=ws;b/=ws;vec3 c=mix(grade(b),grade(a),mx);float al=mix(b.a,a.a,mx);' +
-    'gl_FragColor=vec4(mix(vec3(0.),c,al*op),1.);}';
+    'float by=1.-uv.y;float g=clamp((by-.25)/.5,0.,1.)*(17./255.);' +
+    'gl_FragColor=vec4(mix(vec3(g),c,al*op),1.);}';
 
   function ease(t) { return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
@@ -238,12 +239,9 @@ const String _kAmbientJs = r'''
     var swapGen = 0;
 
     var dead = false, owned = !!o.owned, loaded = false;
-    // The ambient is the market's background: it is shown at full strength.
-    // The export's brightness(0.5) and opacity 0.7 dim is gone - it made the
-    // live video so dark that the background looked dead while it played.
-    var opNow = 1, brNow = 1, anim = null;
-    function targetOp() { return 1; }
-    function targetBr() { return 1; }
+    var opNow = 0.3, brNow = owned ? 1 : 0.5, anim = null;
+    function targetOp() { return loaded ? (owned ? 1 : 0.7) : 0.3; }
+    function targetBr() { return owned ? 1 : 0.5; }
 
     // ---- WebGL path -------------------------------------------------------
     var cv = document.createElement('canvas');
@@ -273,11 +271,9 @@ const String _kAmbientJs = r'''
       return t;
     }
     function useCss() {
-      // Original rendering: CSS filter on the <video>. Blur only: the blur is
-      // the backdrop treatment, the brightness and contrast grades were the
-      // dim that made the background look dead.
+      // Original rendering: CSS filter on the <video>.
       gl = null; if (cv.parentNode) cv.parentNode.removeChild(cv);
-      v.style.setProperty('filter', 'blur(20px)');
+      v.style.setProperty('filter', 'blur(20px) brightness(' + targetBr() + ') contrast(1.2)');
       v.style.opacity = String(targetOp());
       v.style.setProperty('transition', 'opacity 1s ease-in-out');
     }
@@ -299,7 +295,7 @@ const String _kAmbientJs = r'''
       // Outgoing frame first, under the incoming one at (1 - mx).
       if (prev && prev.readyState >= 2 && prev.videoWidth > 0) {
         var ps = Math.min(W / prev.videoWidth, H / prev.videoHeight);
-        c2.filter = 'blur(' + SIGMA + 'px)';
+        c2.filter = 'blur(' + SIGMA + 'px) brightness(' + brNow + ') contrast(1.2)';
         c2.globalAlpha = opNow * (1 - mxNow);
         c2.drawImage(prev, (W - prev.videoWidth * ps) / 2, (H - prev.videoHeight * ps) / 2,
           prev.videoWidth * ps, prev.videoHeight * ps);
@@ -307,7 +303,7 @@ const String _kAmbientJs = r'''
       if (!src) return;
       var sw = src === v ? v.videoWidth : posterImg.naturalWidth, shh = src === v ? v.videoHeight : posterImg.naturalHeight;
       var s = Math.min(W / sw, H / shh), dw = sw * s, dh = shh * s;
-      c2.filter = 'blur(' + SIGMA + 'px)';
+      c2.filter = 'blur(' + SIGMA + 'px) brightness(' + brNow + ') contrast(1.2)';
       c2.globalAlpha = opNow * (prev ? mxNow : 1);
       c2.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
       c2.globalAlpha = 1;
@@ -493,36 +489,10 @@ const String _kAmbientJs = r'''
       posterImg.src = o.poster + (o.poster.indexOf('?') < 0 ? '?cors=1' : '&cors=1');
     }
     if (o.video) { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); }
-    // The browser takes playback away on its own: it pauses a media element
-    // when the tab is hidden, it resets an element that was moved in the
-    // document, and it refuses the first autoplay before the page has had a
-    // gesture. Nothing re-asserts playback for a raw <video>, so from then on
-    // the ambient sat frozen on its poster for the rest of the session. Ask
-    // for playback again whenever the element is paused or waits, when the
-    // tab comes back and when the window regains focus.
-    var lastKick = 0;
-    function kick() {
-      if (dead || !v || !v.paused) return;
-      var now = (window.performance && performance.now) ? performance.now() : Date.now();
-      if (now - lastKick < 600) return; // one attempt per half second
-      lastKick = now;
-      var p2 = v.play(); if (p2 && p2.catch) p2.catch(function () {});
-    }
-    // Only the video that is on screen is re-armed: the outgoing one is
-    // paused on purpose during a crossfade.
-    function arm(el) {
-      if (!el) return;
-      el.addEventListener('canplay', kick);
-      el.addEventListener('pause', function () { if (el === v) kick(); });
-      el.addEventListener('stalled', function () { if (el === v) kick(); });
-      el.addEventListener('waiting', function () { if (el === v) kick(); });
-    }
-    function onVisible() { if (!document.hidden) kick(); }
-    arm(v);
+    // Autoplay can be refused before the first gesture; retry on the first one.
+    function kick() { if (!dead && v.paused) { var p2 = v.play(); if (p2 && p2.catch) p2.catch(function () {}); } }
     window.addEventListener('pointerdown', kick, { once: true, capture: true });
-    window.addEventListener('focus', kick);
-    window.addEventListener('pageshow', kick);
-    document.addEventListener('visibilitychange', onVisible);
+    v.addEventListener('canplay', kick);
 
     // ---- export backdrop-blur elements ----------------------------------
     var glassEls = [];
@@ -549,7 +519,7 @@ const String _kAmbientJs = r'''
       setOwned: function (b) {
         owned = !!b;
         if (live()) animateTo(600);
-        else { v.style.setProperty('filter', 'blur(20px)'); v.style.opacity = String(targetOp()); }
+        else { v.style.setProperty('filter', 'blur(20px) brightness(' + targetBr() + ') contrast(1.2)'); v.style.opacity = String(targetOp()); }
       },
       // Bug 1: a theme selection swaps the ambient source in place. The
       // outgoing loop stays lit and playing while the incoming one warms out
@@ -589,7 +559,7 @@ const String _kAmbientJs = r'''
           if (!live()) {
             // CSS path: stack the two videos and fade between them.
             var s = warm.style;
-            s.filter = 'blur(20px)';
+            s.filter = 'blur(20px) brightness(' + targetBr() + ') contrast(1.2)';
             s.transition = 'none'; s.opacity = String(targetOp());
             old.style.transition = 'opacity ' + FADE_MS + 'ms ease-in-out';
             warm.getBoundingClientRect();       // commit, so the fade runs
@@ -599,10 +569,10 @@ const String _kAmbientJs = r'''
             setTimeout(function () {
               try { old.pause(); old.removeAttribute('src'); old.load(); old.remove(); } catch (e) {}
             }, FADE_MS + 60);
-            v = warm; loaded = true; lastSrc = null; arm(warm); pump(v);
+            v = warm; loaded = true; lastSrc = null; pump(v);
             return;
           }
-          v = warm; loaded = true; lastSrc = null; arm(warm);
+          v = warm; loaded = true; lastSrc = null;
           if (c2) { draw2d(); pump(v); return; }
           // Still theme: the poster is what the shader should sample.
           if (!url && posterImg && posterImg.complete && posterImg.naturalWidth) {
@@ -628,9 +598,6 @@ const String _kAmbientJs = r'''
         if (fade) cancelAnimationFrame(fade);
         if (ro) ro.disconnect();
         window.removeEventListener('pointerdown', kick, { capture: true });
-        window.removeEventListener('focus', kick);
-        window.removeEventListener('pageshow', kick);
-        document.removeEventListener('visibilitychange', onVisible);
         // Any video still in the container goes: the live one and any warm one
         // a swap left behind.
         Array.prototype.slice.call(root.querySelectorAll('video')).forEach(function (el) {
