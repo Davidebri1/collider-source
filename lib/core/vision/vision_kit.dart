@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../theme/edge_fade.dart';
 import '../theme/specular_border.dart';
 import 'vision_tokens.dart';
+import '../theme/app_blur.dart';
 
 export 'vision_tokens.dart';
 export '../theme/edge_fade.dart';
@@ -69,7 +70,7 @@ class VGlass extends StatelessWidget {
         child: BackdropFilter(
           // v9.1.6: full-screen work surfaces blur lightly so the (already
           // blurred) ticker behind stays visible as soft rows.
-          filter: ImageFilter.blur(sigmaX: (fill == VFrost.workTint ? 6 : material.blur) * Materialize.of(context), sigmaY: (fill == VFrost.workTint ? 6 : material.blur) * Materialize.of(context)),
+          filter: AppBlur.filter(sigmaX: (fill == VFrost.workTint ? 6 : material.blur) * Materialize.of(context), sigmaY: (fill == VFrost.workTint ? 6 : material.blur) * Materialize.of(context)),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(color: fill ?? material.fill, borderRadius: r),
@@ -99,7 +100,7 @@ class VScrim extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: blur
-          ? BackdropFilter(filter: ImageFilter.blur(sigmaX: VDepth.blur * k, sigmaY: VDepth.blur * k), child: dim)
+          ? BackdropFilter(filter: AppBlur.filter(sigmaX: VDepth.blur * k, sigmaY: VDepth.blur * k), child: dim)
           : dim,
     );
   }
@@ -247,7 +248,7 @@ class VCircleButton extends StatelessWidget {
     final body = floating
         ? ClipOval(
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: VBlur.medium, sigmaY: VBlur.medium),
+              filter: AppBlur.filter(sigmaX: VBlur.medium, sigmaY: VBlur.medium),
               child: core,
             ),
           )
@@ -309,7 +310,7 @@ class VCloseButton extends StatelessWidget {
             child: Center(
               child: ClipOval(
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  filter: AppBlur.filter(sigmaX: 8, sigmaY: 8),
                   child: Container(
                     width: 36,
                     height: 36,
@@ -933,7 +934,7 @@ class VAlert extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(32),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
+          filter: AppBlur.filter(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
           child: Container(
             decoration: BoxDecoration(
               color: const Color(0x26FFFFFF),
@@ -1122,7 +1123,7 @@ class GlassMenu extends StatelessWidget {
           child: SuspendedFrost(child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: VFrost.blur * k, sigmaY: VFrost.blur * k),
+              filter: AppBlur.filter(sigmaX: VFrost.blur * k, sigmaY: VFrost.blur * k),
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -1258,7 +1259,7 @@ class _GhostMenuState extends State<GhostMenu> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
+          filter: AppBlur.filter(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
           child: Container(
             width: widget.width,
             height: h,
@@ -1286,7 +1287,7 @@ class _GhostMenuState extends State<GhostMenu> {
                         opacity: (1 - d * 0.32).clamp(0.08, 1.0),
                         child: ImageFiltered(
                           enabled: sigma > 0.05,
-                          imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                          imageFilter: AppBlur.filter(sigmaX: sigma, sigmaY: sigma),
                           child: Center(
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
                               if (widget.icons != null && i < widget.icons!.length) ...[
