@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/vision/materialize.dart';
 import '../../core/vision/vision_kit.dart';
+import '../../core/theme/app_blur.dart';
 
 /// Dense Settings-matched glass — content behind the pane must not be readable.
 class SettingsGlassPane extends StatelessWidget {
@@ -25,7 +26,7 @@ class SettingsGlassPane extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: BackdropFilter(
-          filter: ImageFilter.blur(
+          filter: AppBlur.filter(
             sigmaX: 40 * Materialize.of(context),
             sigmaY: 40 * Materialize.of(context),
           ),

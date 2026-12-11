@@ -70,9 +70,12 @@ import 'features/docs/docs_app.dart';
 import 'features/gallery/gallery_screen.dart';
 import 'features/memex/memex_hub.dart';
 import 'features/memex/memex_store.dart';
+import './core/theme/app_blur.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // One switch for every blur in the app; read the saved choice before the first frame.
+  await AppBlur.load();
   // Absolute API on the Cloudflare Worker (primary host). GitHub Pages keeps
   // working as a permanent second host and calls the same URL (CORS).
   // When the app is served from the Worker itself, same-origin still works.
@@ -223,7 +226,12 @@ class MavisApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         ),
       ),
-      home: const MavisHomeScreen(),
+      // Flipping AppBlur.enabled rebuilds the whole home tree, so every blur
+      // site re-reads the switch in the same frame.
+      home: ValueListenableBuilder<bool>(
+        valueListenable: AppBlur.enabled,
+        builder: (context, _, __) => const MavisHomeScreen(),
+      ),
     );
   }
 }
@@ -1341,7 +1349,7 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
       pageBuilder: (ctx, _, __) {
         void close() => Navigator.of(ctx).pop();
         return Material(type: MaterialType.transparency, child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          filter: AppBlur.filter(sigmaX: 16, sigmaY: 16),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: close,
@@ -2390,7 +2398,7 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
         enabled: off,
         // v9.1.6: light enough that the rows stay clearly visible as rows
         // (sigma 8 plus the surface's own blur erased them).
-        imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+        imageFilter: AppBlur.filter(sigmaX: 3, sigmaY: 3),
         child: child,
       ),
     );
@@ -2501,7 +2509,7 @@ class _MavisHomeScreenState extends State<MavisHomeScreen> {
                 builder: (_, on, __) => TweenAnimationBuilder<double>(
                   tween: Tween(end: on ? 14 : 0),
                   duration: const Duration(milliseconds: 260),
-                  builder: (_, b, __) => b < 0.3 ? const SizedBox.shrink() : BackdropFilter(filter: ui.ImageFilter.blur(sigmaX: b, sigmaY: b), child: const SizedBox.expand()),
+                  builder: (_, b, __) => b < 0.3 ? const SizedBox.shrink() : BackdropFilter(filter: AppBlur.filter(sigmaX: b, sigmaY: b), child: const SizedBox.expand()),
                 ),
               ),
             ),

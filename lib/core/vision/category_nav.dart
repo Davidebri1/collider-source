@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'vision_tokens.dart';
+import '../theme/app_blur.dart';
 
 /// One subcategory (a content tag) and how many themes carry it.
 class NavLeaf {
@@ -127,7 +128,7 @@ class _CategorySideNavState extends State<CategorySideNav> {
   Widget _panel(Widget child, double w) => ClipRRect(
         borderRadius: BorderRadius.circular(24),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          filter: AppBlur.filter(sigmaX: 24, sigmaY: 24),
           child: Container(
             width: w,
             constraints: BoxConstraints(maxHeight: widget.maxHeight ?? double.infinity),
@@ -207,7 +208,7 @@ class TierSwitchPill extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              filter: AppBlur.filter(sigmaX: 18, sigmaY: 18),
               child: Container(
                 height: 44,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -250,7 +251,7 @@ class CategoryBar extends StatelessWidget {
     return Center(child: SizedBox(width: VPane.width(context), child: ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        filter: AppBlur.filter(sigmaX: 20, sigmaY: 20),
         child: Container(
           height: 44,
           color: const Color(0xB318181E),
