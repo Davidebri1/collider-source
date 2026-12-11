@@ -7,6 +7,7 @@ import '../../core/media/theme_catalog.dart';
 import '../../core/media/first_frame.dart';
 import '../../models/theme_def.dart';
 import 'live_cover_video.dart';
+import '../../core/theme/app_blur.dart';
 
 /// Media source helpers. A media string is either an absolute URL (streamed
 /// from the collider-media host) or a bundled asset path.
@@ -81,7 +82,7 @@ class ThemeImage extends StatelessWidget {
       height: height,
       child: ClipRect(
         child: ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 6, sigmaY: 6, tileMode: TileMode.clamp),
+          imageFilter: AppBlur.filter(sigmaX: 6, sigmaY: 6, tileMode: TileMode.clamp),
           child: CachedNetworkImage(imageUrl: t, fit: fit, width: width, height: height, fadeInDuration: Duration.zero, placeholder: (_, __) => _fallback(), errorWidget: (_, __, ___) => _fallback()),
         ),
       ),
