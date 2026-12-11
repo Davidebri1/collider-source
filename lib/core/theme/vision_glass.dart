@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'spatial_theme.dart';
 import 'specular_border.dart';
+import './app_blur.dart';
 
 class VisionGlass extends StatelessWidget {
   final Widget child;
@@ -46,7 +47,7 @@ class VisionGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: effectiveBlur, sigmaY: effectiveBlur),
+          filter: AppBlur.filter(sigmaX: effectiveBlur, sigmaY: effectiveBlur),
           child: CustomPaint(
             foregroundPainter: SpecularRimPainter(
               borderRadius: borderRadius,
