@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../theme/app_blur.dart';
 
 /// v8.4 "scaled frame" method (David, Oct 5 3:49 PM): every screen is built at
 /// its Figma frame's own logical size, with the frame's positions, sizes,
@@ -159,7 +160,7 @@ class FGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          filter: AppBlur.filter(sigmaX: sigma, sigmaY: sigma),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(

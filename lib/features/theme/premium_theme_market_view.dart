@@ -19,6 +19,7 @@ import 'premium_market_ambient.dart';
 import 'theme_living_media.dart';
 import 'live_cover_video.dart';
 import 'theme_pack_store.dart';
+import '../../core/theme/app_blur.dart';
 
 /// Premium Theme Market: line-by-line port of the Builder.io export
 /// (briefs/figma-premium-theme-market/builder-export/src/app):
@@ -283,7 +284,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(28),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            filter: AppBlur.filter(sigmaX: 18, sigmaY: 18),
             child: ColoredBox(
               color: const Color(0x14FFFFFF),
               child: item(Icons.search_rounded, 'Search', _searchOpen || _searchQuery.isNotEmpty,
@@ -322,7 +323,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
         builder: (context, v, child) => BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14 * v, sigmaY: 14 * v),
+          filter: AppBlur.filter(sigmaX: 14 * v, sigmaY: 14 * v),
           child: ColoredBox(
             color: Color.fromRGBO(0, 0, 0, 0.25 * v),
             child: Opacity(opacity: v, child: Transform.scale(scale: 0.9 + 0.1 * v, child: child)),
@@ -684,7 +685,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                     onTap: () => setState(() => _navOpen = false),
                     onHorizontalDragEnd: (_) => setState(() => _navOpen = false),
                     child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                      filter: AppBlur.filter(sigmaX: 14, sigmaY: 14),
                       child: const ColoredBox(color: Color(0x47000000)),
                     ),
                   ),
@@ -715,7 +716,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _openSearch(false),
                     child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                      filter: AppBlur.filter(sigmaX: 14, sigmaY: 14),
                       child: const ColoredBox(color: Color(0x33000000)),
                     ),
                   ),
@@ -1026,7 +1027,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
       kIsWeb
           ? child
           : BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+              filter: AppBlur.filter(sigmaX: sigma, sigmaY: sigma),
               child: child,
             );
 
@@ -1068,7 +1069,7 @@ class _PremiumThemeMarketViewState extends State<PremiumThemeMarketView> {
             child: Center(
               child: kIsWeb
                   ? ImageFiltered(
-                      imageFilter: ImageFilter.blur(
+                      imageFilter: AppBlur.filter(
                           sigmaX: 8, sigmaY: 8, tileMode: TileMode.decal),
                       child: glyph,
                     )
@@ -1822,7 +1823,7 @@ class _RasterCache {
     canvas.saveLayer(
         rect,
         Paint()
-          ..imageFilter = ImageFilter.blur(
+          ..imageFilter = AppBlur.filter(
               sigmaX: _kReflectionBlur,
               sigmaY: _kReflectionBlur,
               tileMode: TileMode.decal));
@@ -2034,7 +2035,7 @@ class _GlowPainter extends CustomPainter {
         Offset.zero & size,
         Paint()
           ..imageFilter =
-              ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.decal));
+              AppBlur.filter(sigmaX: 8, sigmaY: 8, tileMode: TileMode.decal));
     canvas.drawRRect(
       RRect.fromRectAndRadius(Offset(pad, pad) & pill, const Radius.circular(9999)),
       Paint()..color = const Color.fromRGBO(255, 255, 255, 0.2),
@@ -2135,7 +2136,7 @@ class _GlassCapsule extends StatelessWidget {
       child: kIsWeb
           ? body
           : BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: material.blur, sigmaY: material.blur),
+              filter: AppBlur.filter(sigmaX: material.blur, sigmaY: material.blur),
               child: body,
             ),
     );

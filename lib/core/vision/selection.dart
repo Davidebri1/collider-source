@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'materialize.dart';
 import 'vision_kit.dart' show VFrost;
 import '../account_sync/synced_prefs.dart';
+import '../theme/app_blur.dart';
 
 /// v9.1 multi-select: long-press an item to start selecting, tap to add or
 /// remove, then act on all of them from the floating bar.
@@ -64,7 +65,7 @@ class SelectionBar extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(28),
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
+          filter: AppBlur.filter(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             color: VFrost.tint,
@@ -95,7 +96,7 @@ Future<String?> askName(BuildContext context, {String title = 'Rename', String i
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
+              filter: AppBlur.filter(sigmaX: VFrost.blur, sigmaY: VFrost.blur),
               child: Container(
                 width: 280,
                 padding: const EdgeInsets.all(16),

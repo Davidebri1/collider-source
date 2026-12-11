@@ -10,6 +10,7 @@ import '../../models/model_def.dart';
 import '../account/account_sheet.dart';
 import '../account/settings_glass.dart';
 import '../music/floating_music.dart';
+import '../../core/theme/app_blur.dart';
 
 /// Settings (map row 26). Account is an iOS-style drill-down in the same pane
 /// (Back top-left) — never a second translucent card over Settings.
@@ -60,7 +61,7 @@ class _SettingsDrawerState extends State<SettingsDrawer> {
             },
             child: ClipRect(
               child: BackdropFilter(
-                filter: ImageFilter.blur(
+                filter: AppBlur.filter(
                   sigmaX: 18 * Materialize.of(context),
                   sigmaY: 18 * Materialize.of(context),
                 ),
@@ -139,7 +140,7 @@ class _WideGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(46),
         child: BackdropFilter(
-          filter: ImageFilter.blur(
+          filter: AppBlur.filter(
             sigmaX: 40 * Materialize.of(context),
             sigmaY: 40 * Materialize.of(context),
           ),
@@ -178,6 +179,7 @@ class _RootSettings extends StatelessWidget {
   }) : _rows = (() => [
           _Row(Icons.visibility_off_rounded, const Color(0xFF8E8E93), 'Incognito', incognito, () => onIncognito(!incognito)),
           _Row(Icons.history_rounded, const Color(0xFF0A84FF), 'Save to History', autosave && !incognito, incognito ? null : () => onAutosave(!autosave)),
+          _Row(Icons.blur_on_rounded, const Color(0xFF5E5CE6), 'Blur', AppBlur.enabled.value, () => AppBlur.set(!AppBlur.enabled.value)),
           if (MusicPlayer.library.isNotEmpty)
             _Row(Icons.music_note_rounded, const Color(0xFFFF375F), 'Music widget', FloatingMusic.enabled.value, () => FloatingMusic.setEnabled(!FloatingMusic.enabled.value)),
         ]);

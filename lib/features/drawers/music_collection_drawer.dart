@@ -5,6 +5,7 @@ import '../../core/vision/vision_kit.dart';
 import '../../core/audio/music_player.dart';
 import '../music/song_row_parts.dart';
 import '../theme/theme_living_media.dart';
+import '../../core/theme/app_blur.dart';
 
 /// Music drawer (v8.3, DEVIATIONS.md D40): ported from the Figma music app
 /// (file YEuK4CL2uyECUhvGEcgCNS) instead of an own design:
@@ -40,7 +41,7 @@ class MusicCollectionDrawer extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+              filter: AppBlur.filter(sigmaX: 4, sigmaY: 4),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: const Color(0x4018181E), // lighter than workTint: the ticker reads through

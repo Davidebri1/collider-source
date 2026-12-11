@@ -9,6 +9,7 @@ import '../../../core/vision/vision_kit.dart';
 import '../../theme/theme_living_media.dart';
 import '../../theme/live_cover_video.dart';
 import '../../theme/theme_pack_store.dart';
+import '../../../core/theme/app_blur.dart';
 
 /// REQ-06 Theme Gallery (map row 6, Vision Pro Spatial UI Kit 69-1926): the
 /// previewed wallpaper in a rounded window over the blurred room, a
@@ -351,7 +352,7 @@ class TierlessBrowseButton extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(999),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            filter: AppBlur.filter(sigmaX: 18, sigmaY: 18),
             child: Container(
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 14),

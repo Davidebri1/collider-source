@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
+import '../theme/app_blur.dart';
 
 /// v9.1: floating elements materialize in and dissolve out with spring
 /// physics: scale, blur and opacity driven by one critically-damped-ish spring.
@@ -75,7 +76,7 @@ class _MaterializeState extends State<Materialize> with SingleTickerProviderStat
               opacity: o,
               child: ImageFiltered(
                 enabled: b > 0.05,
-                imageFilter: ui.ImageFilter.blur(sigmaX: b, sigmaY: b),
+                imageFilter: AppBlur.filter(sigmaX: b, sigmaY: b),
                 child: Transform.scale(
                   scale: 0.9 + 0.1 * v,
                   alignment: widget.origin,
